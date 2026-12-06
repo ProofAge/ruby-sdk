@@ -91,7 +91,10 @@ module ProofAge
     #
     # +endpoint+ is relative to +/{version}/+; the caller escapes path segments. An endpoint
     # containing +?+, +#+, a backslash, a control character, a space, a +.+ or +..+ segment
-    # raises ArgumentError (pass the query as +query:+).
+    # raises ArgumentError (pass the query as +query:+). So does a query key that is all digits
+    # or contains +.+, a space, +[+ or +]+: the server (Symfony) re-normalises such keys (numeric
+    # keys sort numerically, the others are rewritten), so the signature would not match. The
+    # typed methods never send such keys.
     #
     # @param verb [Symbol, String] the HTTP method
     # @param endpoint [String]
@@ -105,6 +108,7 @@ module ProofAge
       method = verb.to_s.strip.upcase(:ascii)
       raise ArgumentError, "the HTTP method is required" if method.empty?
       endpoint = Paths.check_endpoint(endpoint)
+      (query || {}).each_key { |key| Paths.check_query_key(key) }
       unless body.nil? || body.is_a?(Hash) || body.is_a?(Array)
         raise ArgumentError, "body: must be a Hash or an Array (it is encoded as JSON)"
       end
@@ -241,6 +245,14 @@ module ProofAge
       raise ArgumentError, "the #{label} is required" if value.nil? || text.empty?
       raise ArgumentError, "the #{label} must not be a . or .. path segment" if dot_segment?(text)
       Signing.raw_url_encode(text)
+    end
+
+    # Refuses a query key that the server would normalise differently from how it is signed here.
+    def check_query_key(key)
+      text = key.to_s
+      return unless text.match?(/\A[0-9]+\z/) || text.match?(/[. \[\]]/)
+      raise ArgumentError, "query key #{text.inspect}: a key that is all digits or contains '.', a space, '[' or ']' " \
+        "is normalised differently by the server, so it would be signed wrong"
     end
 
     # Refuses an endpoint that would sign something other than what is sent. Returns the

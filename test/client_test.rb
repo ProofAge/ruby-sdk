@@ -281,4 +281,18 @@ class ClientTest < Minitest::Test
     owned = ProofAge::Client.new(api_key: "a", secret_key: "s")
     assert_nil owned.close
   end
+
+  # --- Client#request query keys -----------------------------------------------------------------
+
+  def test_request_refuses_query_keys_the_server_would_normalise_differently
+    c = new_client
+    ["10", "9", 5, "a.b", "a b", "a[]", "a[b]", "a]", "é.x"].each do |key|
+      error = assert_raises(ArgumentError, key.inspect) { c.request(:get, "verifications", query: {key => "1"}) }
+      assert_includes error.message, "normalised"
+    end
+    adapter = FakeAdapter.new(response(200, {"ok" => true}))
+    ok = clean_env { ProofAge::Client.new(api_key: "a", secret_key: "s", adapter: adapter) }
+    assert_equal({"ok" => true}, ok.request(:get, "verifications", query: {"a_b" => "1", "b-c" => "2", :status => "x", "n1" => "3"}))
+    assert_equal "https://api.proofage.net/v1/verifications?a_b=1&b-c=2&n1=3&status=x", adapter.requests.first.url
+  end
 end
