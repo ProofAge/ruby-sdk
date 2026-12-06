@@ -1,0 +1,5 @@
+# frozen_string_literal: true
+
+eval_gemfile File.expand_path("_base.rb", __dir__)
+
+gem "unicorn", "~> 6.1"

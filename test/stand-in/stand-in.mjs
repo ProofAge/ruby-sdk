@@ -10,7 +10,7 @@
  * exactly as received (req.url), so a re-encoded path or query, a wrong multipart encoding or a
  * wrong signature is refused with 401 just as production would refuse it.
  *
- *   node stand-in.mjs [--port N] [--prefix /proxy]     prints "listening <port>" once ready
+ *   node stand-in.mjs [--port N] [--host ADDR] [--prefix /proxy]     prints "listening <port>" once ready
  *
  * Control endpoints (never signed, never counted):
  *   GET  /__log      every request seen: method, requestUri, verdict, status, header values
@@ -295,6 +295,6 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(Number(option('--port', '0')), '127.0.0.1', () => {
+server.listen(Number(option('--port', '0')), option('--host', '127.0.0.1'), () => {
   console.log(`listening ${server.address().port}`);
 });

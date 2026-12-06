@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        ruby: ["3.2", "3.3", "3.4", "4.0", "jruby-10.0", "truffleruby"]
+        ruby: ["3.2", "3.3", "3.4", "4.0", "jruby", "truffleruby"]
         include:
           - { os: windows-latest, ruby: "3.2" }
           - { os: windows-latest, ruby: "4.0" }

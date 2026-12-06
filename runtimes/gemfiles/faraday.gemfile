@@ -1,0 +1,6 @@
+# frozen_string_literal: true
+
+eval_gemfile File.expand_path("_base.rb", __dir__)
+
+gem "faraday", "~> 2.0"
+gem "faraday-net_http_persistent", "~> 2.0"

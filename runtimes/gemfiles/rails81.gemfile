@@ -1,0 +1,7 @@
+# frozen_string_literal: true
+
+eval_gemfile File.expand_path("_base.rb", __dir__)
+
+gem "railties", "~> 8.1.0"
+gem "actionpack", "~> 8.1.0"
+gem "rack", ">= 2.2"
