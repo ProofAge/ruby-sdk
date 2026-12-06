@@ -1,0 +1,10 @@
+/.bundle/
+/vendor/
+/pkg/
+/tmp/
+/coverage/
+*.gem
+.env
+.env.*
+!.env.example
+.DS_Store
