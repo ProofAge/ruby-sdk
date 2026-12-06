@@ -30,14 +30,14 @@ def load_env
   end
 end
 
-$results = []
+RESULTS = []
 
 def check(name)
   detail = yield
-  $results << [true, name, detail]
-  puts "PASS  #{name}#{detail ? " — #{detail}" : ""}"
+  RESULTS << [true, name, detail]
+  puts "PASS  #{name}#{" — #{detail}" if detail}"
 rescue => e
-  $results << [false, name, "#{e.class}: #{e.message}"]
+  RESULTS << [false, name, "#{e.class}: #{e.message}"]
   puts "FAIL  #{name} — #{e.class}: #{e.message}"
 end
 
@@ -60,7 +60,10 @@ check("workspace.get") do
 end
 
 consent = nil
-check("workspace.consent") { consent = client.workspace.consent; "version #{consent.version}" }
+check("workspace.consent") {
+  consent = client.workspace.consent
+  "version #{consent.version}"
+}
 
 external_id = "ruby-sdk-live-#{Time.now.to_i}"
 created = nil
@@ -186,8 +189,16 @@ ensure
       "deleted"
     end
   end
-  Process.kill("TERM", tunnel) rescue nil
-  Process.wait(tunnel) rescue nil
+  begin
+    Process.kill("TERM", tunnel)
+  rescue
+    nil
+  end
+  begin
+    Process.wait(tunnel)
+  rescue
+    nil
+  end
   File.delete(tunnel_log) if File.exist?(tunnel_log)
   server.stop(true)
 end
@@ -203,7 +214,7 @@ check("verifications.get after the outcome") { client.verifications.get(created.
   end
 end
 
-failed = $results.reject(&:first)
+failed = RESULTS.reject(&:first)
 puts
-puts "#{$results.size - failed.size}/#{$results.size} passed"
+puts "#{RESULTS.size - failed.size}/#{RESULTS.size} passed"
 exit(failed.empty? ? 0 : 1)
