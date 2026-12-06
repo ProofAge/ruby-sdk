@@ -73,16 +73,18 @@ finish_target() {
 wanted() { # wanted <target>: true when no targets were named, or this one starts with one that was
   [[ ${#SELECTED[@]} -eq 0 ]] && return 0
   local t
-  for t in ${SELECTED[@]+"${SELECTED[@]}"}; do [[ "$1" == "$t"* ]] && { MATCHED+=("$t"); return 0; }; done
-  return 1
+  local hit=1
+  for t in ${SELECTED[@]+"${SELECTED[@]}"}; do [[ "$1" == "$t"* ]] && { MATCHED+=("$t"); hit=0; }; done
+  return $hit
 }
 SELECTED=(${@+"$@"})
 MATCHED=()
 wanted_group() { # wanted_group <prefix>: true when a selected name is the prefix, or starts with it
   [[ ${#SELECTED[@]} -eq 0 ]] && return 0
   local t
-  for t in ${SELECTED[@]+"${SELECTED[@]}"}; do [[ "$t" == "$1"* || "$1" == "$t"* ]] && { MATCHED+=("$t"); return 0; }; done
-  return 1
+  local hit=1
+  for t in ${SELECTED[@]+"${SELECTED[@]}"}; do [[ "$t" == "$1"* || "$1" == "$t"* ]] && { MATCHED+=("$t"); hit=0; }; done
+  return $hit
 }
 
 # --- stand-in, gem, helpers ----------------------------------------------------------------------

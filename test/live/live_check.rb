@@ -53,11 +53,11 @@ load_env
 client = ProofAge::Client.new
 puts "client: #{client.inspect}"
 
-check("workspace.get") do
-  ws = client.workspace.get
-  raise "not a test workspace: #{ws["mode"].inspect}" unless ws["mode"] == "test"
-  "#{ws["name"]} (#{ws["mode"]})"
-end
+# The guard runs outside `check`, which would only record a failure and carry on: with a live
+# workspace's keys the script must stop before it creates anything.
+workspace = client.workspace.get
+abort "refusing to run: #{workspace["name"].inspect} is not a test workspace (mode #{workspace["mode"].inspect})" unless workspace["mode"] == "test"
+check("workspace.get") { "#{workspace["name"]} (#{workspace["mode"]})" }
 
 consent = nil
 check("workspace.consent") {
@@ -181,12 +181,15 @@ begin
     "event #{event.event}, status #{event.status}, delivery #{event.delivery_id}, answered #{status}"
   end
 ensure
-  if subscription
+  # Every subscription pointing at this run's tunnel, so one whose create succeeded on the server
+  # but failed here is removed too.
+  if url
     check("webhook_subscriptions.delete") do
-      client.webhook_subscriptions.delete(subscription.id)
-      gone = !client.webhook_subscriptions.list.data.map(&:id).include?(subscription.id)
-      raise "still listed" unless gone
-      "deleted"
+      ours = client.webhook_subscriptions.list.data.select { |s| s.url.to_s.start_with?(url) }
+      ours.each { |s| client.webhook_subscriptions.delete(s.id) }
+      left = client.webhook_subscriptions.list.data.count { |s| s.url.to_s.start_with?(url) }
+      raise "#{left} still listed" unless left.zero?
+      "deleted #{ours.size}"
     end
   end
   begin
