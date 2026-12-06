@@ -103,6 +103,10 @@ module ProofAge
         raise HTTP::TimeoutError, e.message.to_s
       rescue Net::ReadTimeout, Net::WriteTimeout, Timeout::Error => e
         raise HTTP::TimeoutError, "#{e.class}: #{e.message}"
+      rescue Errno::ECONNREFUSED, SocketError => e
+        # Net::HTTP reconnects by itself when it finds an idle connection closed; a refused
+        # connection or a failed DNS lookup there still proves that nothing was sent.
+        raise HTTP::ConnectError, "#{e.class}: #{e.message}"
       rescue *TRANSPORT_FAILURES => e
         raise HTTP::Error, "#{e.class}: #{e.message}"
       end

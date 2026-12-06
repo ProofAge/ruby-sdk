@@ -222,8 +222,10 @@ module ProofAge
       body = raw_body.to_s.b
       text = body.strip
       raise invalid_payload("the webhook body is not a JSON object") if text.empty? || !text.start_with?("{")
+      utf8 = text.dup.force_encoding(Encoding::UTF_8)
+      raise invalid_payload("the webhook body is not valid UTF-8") unless utf8.valid_encoding?
       data = begin
-        JSON.parse(text.dup.force_encoding(Encoding::UTF_8))
+        JSON.parse(utf8)
       rescue JSON::ParserError, EncodingError
         raise invalid_payload("the webhook body does not decode")
       end
