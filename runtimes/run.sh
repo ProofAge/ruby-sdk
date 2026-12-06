@@ -73,14 +73,15 @@ finish_target() {
 wanted() { # wanted <target>: true when no targets were named, or this one starts with one that was
   [[ ${#SELECTED[@]} -eq 0 ]] && return 0
   local t
-  for t in ${SELECTED[@]+"${SELECTED[@]}"}; do [[ "$1" == "$t"* ]] && return 0; done
+  for t in ${SELECTED[@]+"${SELECTED[@]}"}; do [[ "$1" == "$t"* ]] && { MATCHED+=("$t"); return 0; }; done
   return 1
 }
 SELECTED=(${@+"$@"})
+MATCHED=()
 wanted_group() { # wanted_group <prefix>: true when a selected name is the prefix, or starts with it
   [[ ${#SELECTED[@]} -eq 0 ]] && return 0
   local t
-  for t in ${SELECTED[@]+"${SELECTED[@]}"}; do [[ "$t" == "$1"* || "$1" == "$t"* ]] && return 0; done
+  for t in ${SELECTED[@]+"${SELECTED[@]}"}; do [[ "$t" == "$1"* || "$1" == "$t"* ]] && { MATCHED+=("$t"); return 0; }; done
   return 1
 }
 
@@ -401,6 +402,13 @@ node -e '
   process.exit(wrongSecret.length === runs && stray.length === 0 && wrongUa.length === 0 ? 0 : 1);
 ' "$WORK/log.json" "$scenario_runs"
 if [[ $? == 0 ]]; then add_result "PASS  stand-in log: only the deliberate refusals, every request carries ProofAge-Ruby/ and ruby/"; else add_result "FAIL  stand-in log: only the deliberate refusals"; fi
+
+# A selected name that matched no target (a typo, a renamed group) must not pass silently.
+for t in ${SELECTED[@]+"${SELECTED[@]}"}; do
+  found=0
+  for m in ${MATCHED[@]+"${MATCHED[@]}"}; do [[ "$m" == "$t" ]] && found=1; done
+  [[ $found == 0 ]] && add_result "FAIL  no target matches \"$t\""
+done
 
 echo
 printf '%s\n' "${results[@]}"

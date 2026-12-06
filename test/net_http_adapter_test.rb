@@ -427,4 +427,31 @@ class NetHttpAdapterTest < Minitest::Test
     assert_equal "pid-parent", a.call(req(s.url("/x"), headers: {"X-Marker" => "parent"})).body
     assert_equal 2, s.connections, "the parent's pooled connection survived the child"
   end
+
+  # The first thing a child does is close, or discard an inherited connection: neither may finish it.
+  def test_close_and_discard_in_a_child_never_finish_an_inherited_connection
+    skip "fork is not available" unless Process.respond_to?(:fork) && RUBY_ENGINE != "jruby"
+    s = server
+    {"close" => ->(a, _conn) { a.close }, "discard" => ->(a, conn) { a.send(:discard, conn) }}.each do |label, first_action|
+      a = adapter
+      a.call(req(s.url("/x")))
+      conn = a.instance_variable_get(:@idle).first
+      inherited = [conn.http.object_id]
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        Net::HTTP.prepend(FinishSpy)
+        first_action.call(a, conn)
+        writer.write(JSON.generate(finished: Thread.main[:finished] || [], started: conn.http.started?))
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      child = JSON.parse(reader.read)
+      Process.wait(pid)
+      assert_empty child["finished"] & inherited, "#{label} as the child's first action finished an inherited connection"
+      assert child["started"], "#{label}: the inherited connection was left open"
+      assert_equal "ok", a.call(req(s.url("/x"))).body, "#{label}: the parent's connection still works"
+    end
+  end
 end
