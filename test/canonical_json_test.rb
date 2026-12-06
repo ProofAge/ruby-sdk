@@ -110,4 +110,17 @@ class CanonicalJsonTest < Minitest::Test
       assert_equal expected[index].b, canon(doc).b, doc
     end
   end
+
+  # The scanner runs on unauthenticated input: a generous guard against it becoming slow again
+  # (it took 0.7 s of CPU for a 1 MiB body of numbers before it was sped up and capped).
+  def test_the_scanner_is_fast_enough_for_the_largest_body_it_is_run_on
+    body = "[" + (["1"] * 60_000).join(", ") + "]" # about 180 KB
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    assert_equal "[" + (["1"] * 60_000).join(",") + "]", canon(body)
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 2.0
+    text = '{"a":"' + ("x" * 1_000_000) + '"}'
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    assert_equal text, canon(text)
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 2.0
+  end
 end

@@ -46,16 +46,16 @@ module ProofAge
     # document data), source_status, source_reason.
     field :manual_moderation
 
-    # The X-ProofAge-Webhook-Delivery-Id header, not part of the body. It is **not** covered
-    # by the HMAC, so an attacker who replays a captured request can change it: use it to
-    # correlate with the console's delivery log, and de-duplicate on {#signature} instead.
+    # The X-ProofAge-Webhook-Delivery-Id header, not part of the body. It stays the same on
+    # every automatic retry of one delivery (a manual resend gets a new one), so de-duplicate on
+    # it. It is **not** covered by the signature, so also apply status changes idempotently.
     # @return [String, nil]
     attr_reader :delivery_id
     # The body as received (binary).
     # @return [String, nil]
     attr_reader :raw_body
-    # The verified X-HMAC-Signature. A replayed capture carries the same signature, so it is
-    # the key to de-duplicate on (or a hash of timestamp and body).
+    # The verified X-HMAC-Signature. Not a de-duplication key: ProofAge signs every automatic
+    # retry again with a new timestamp, so a retry carries a different signature.
     # @return [String, nil]
     attr_reader :signature
 
@@ -100,6 +100,8 @@ module ProofAge
 
     DEFAULT_TOLERANCE = 300
     DEFAULT_MAX_BODY_BYTES = 1024 * 1024
+    # A body larger than this is verified against its raw bytes only, never re-encoded.
+    CANONICAL_FALLBACK_MAX_BYTES = 128 * 1024
 
     module_function
 
@@ -162,7 +164,9 @@ module ProofAge
 
       body = raw_body.to_s.b
       return true if signature_matches?(sig, signer, ts, body)
-      canonical = CanonicalJSON.canonicalize(body)
+      # The fallback runs a pure-Ruby scanner on input that is not yet authenticated: skip it for a
+      # large body (the raw-body check above still applies).
+      canonical = (body.bytesize <= CANONICAL_FALLBACK_MAX_BYTES) ? CanonicalJSON.canonicalize(body) : nil
       return true if canonical && canonical != body && signature_matches?(sig, signer, ts, canonical)
       raise failure(CODE_INVALID_SIGNATURE, "HMAC signature is invalid")
     end
@@ -331,7 +335,8 @@ module ProofAge
 
     # Reads a Rack request body with a cap: CONTENT_LENGTH is checked first, then the input is
     # read with +read(max + 1)+. +rack.input+ may be nil (Rack 3.1, an empty body) and may not
-    # be rewindable (rewound only after reading, and only when it can be).
+    # be rewindable. An input that can rewind is rewound before reading (a middleware that parsed
+    # the body leaves it at the end) and again after.
     #
     # @api private
     def read_rack_body(env, max)
@@ -339,10 +344,18 @@ module ProofAge
       raise too_large if declared.match?(/\A[0-9]+\z/) && declared.to_i > max
       input = env["rack.input"]
       return String.new(encoding: Encoding::BINARY) if input.nil?
+      rewind(input)
       data = (input.read(max + 1) || "").b
-      input.rewind if input.respond_to?(:rewind)
+      rewind(input)
       raise too_large if data.bytesize > max
       data
+    end
+
+    # @api private
+    def rewind(input)
+      input.rewind if input.respond_to?(:rewind)
+    rescue IOError, SystemCallError
+      nil
     end
 
     # @api private

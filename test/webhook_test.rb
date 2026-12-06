@@ -355,4 +355,54 @@ class WebhookTest < Minitest::Test
     assert_equal OpenSSL::HMAC.hexdigest("SHA256", SK, "#{NOW}.#{BODY}"), ProofAge::Webhook.sign(BODY, secret_key: SK, timestamp: NOW)
     assert_equal OpenSSL::HMAC.hexdigest("SHA256", SK, "#{NOW}."), ProofAge::Webhook.sign("", secret_key: SK, timestamp: NOW)
   end
+
+  # --- the canonical fallback is skipped for large bodies ----------------------------------------
+
+  def big_pretty_body(items)
+    "[\n" + Array.new(items) { "  1" }.join(",\n") + "\n]"
+  end
+
+  def test_a_body_over_128_kib_is_verified_against_its_raw_bytes_only
+    small = big_pretty_body(100)
+    compact = small.gsub(/\s+/, "")
+    assert verify(body: small, signature: ProofAge::Webhook.sign(compact, secret_key: SK, timestamp: NOW)), "small: the canonical form matches"
+
+    big = big_pretty_body(60_000)
+    assert_operator big.bytesize, :>, ProofAge::Webhook::CANONICAL_FALLBACK_MAX_BYTES
+    canonical_signature = ProofAge::Webhook.sign(big.gsub(/\s+/, ""), secret_key: SK, timestamp: NOW)
+    assert_refused("INVALID_SIGNATURE") { verify(body: big, signature: canonical_signature) }
+    assert verify(body: big, signature: ProofAge::Webhook.sign(big, secret_key: SK, timestamp: NOW)), "the raw bytes still verify"
+  end
+
+  def test_a_forged_1_mib_body_is_refused_quickly_without_running_the_scanner
+    body = "[" + (["1"] * 500_000).join(", ") + "]"
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    assert_refused("INVALID_SIGNATURE") { verify(body: body, signature: "0" * 64) }
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 0.3
+  end
+
+  # --- rack.input that an upstream middleware already read ---------------------------------------
+
+  def test_an_input_that_was_already_read_is_rewound_before_reading
+    input = StringIO.new(BODY)
+    input.read # a body parser upstream left it at the end
+    env = {"CONTENT_LENGTH" => BODY.bytesize.to_s, "rack.input" => input}
+    assert_equal BODY, ProofAge::Webhook.read_rack_body(env, 1024)
+    assert_equal BODY, input.read, "and rewound after, as before"
+
+    app_env = headers_for.merge("rack.input" => StringIO.new(BODY).tap(&:read), "CONTENT_LENGTH" => BODY.bytesize.to_s)
+    status, = ProofAge::WebhookApp.new(api_key: PK, secret_key: SK, tolerance: 10**9) {}.call(app_env)
+    assert_equal 200, status
+  end
+
+  def test_an_input_that_cannot_rewind_is_read_as_it_is
+    plain = Class.new do
+      def initialize(data) = @io = StringIO.new(data)
+
+      def read(*args) = @io.read(*args)
+    end
+    assert_equal BODY, ProofAge::Webhook.read_rack_body({"rack.input" => plain.new(BODY)}, 1024)
+    failing = Class.new(plain) { def rewind = raise(Errno::ESPIPE) }
+    assert_equal BODY, ProofAge::Webhook.read_rack_body({"rack.input" => failing.new(BODY)}, 1024)
+  end
 end

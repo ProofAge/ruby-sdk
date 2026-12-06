@@ -41,9 +41,13 @@ module ProofAge
 
     # @api private
     class Scanner
+      STRING_STOP = /["\\\x00-\x1f]/n
+      SPACE = [0x20, 0x09, 0x0A, 0x0D].freeze
+      private_constant :STRING_STOP, :SPACE
+
       def initialize(src)
-        @src = src.bytes
-        @size = @src.size
+        @src = src
+        @size = src.bytesize
         @pos = 0
         @out = String.new(encoding: Encoding::BINARY)
       end
@@ -65,7 +69,7 @@ module ProofAge
             skip_space
             return nil if @pos >= @size
             top = stack.last
-            byte = @src[@pos]
+            byte = @src.getbyte(@pos)
             if byte == 0x2C # ,
               @pos += 1
               @out << ","
@@ -75,7 +79,7 @@ module ProofAge
             end
             if (top == 0x7B && byte == 0x7D) || (top == 0x5B && byte == 0x5D)
               @pos += 1
-              @out << byte.chr
+              @out << ((byte == 0x7D) ? "}" : "]")
               stack.pop
               next
             end
@@ -87,14 +91,18 @@ module ProofAge
       private
 
       def skip_space
-        @pos += 1 while @pos < @size && [0x20, 0x09, 0x0A, 0x0D].include?(@src[@pos])
+        while @pos < @size
+          byte = @src.getbyte(@pos)
+          break unless byte == 0x20 || byte == 0x0A || byte == 0x0D || byte == 0x09
+          @pos += 1
+        end
       end
 
       # Reads an object key and its colon, then the space before the member's value.
       def key
-        return false if @pos >= @size || @src[@pos] != 0x22 || !string
+        return false if @pos >= @size || @src.getbyte(@pos) != 0x22 || !string
         skip_space
-        return false if @pos >= @size || @src[@pos] != 0x3A
+        return false if @pos >= @size || @src.getbyte(@pos) != 0x3A
         @pos += 1
         @out << ":"
         skip_space
@@ -106,17 +114,17 @@ module ProofAge
       # read), and nil on an error.
       def value(stack)
         return nil if @pos >= @size
-        byte = @src[@pos]
+        byte = @src.getbyte(@pos)
         case byte
         when 0x7B, 0x5B # { [
           closer = (byte == 0x7B) ? 0x7D : 0x5D
           return nil if stack.size >= MAX_DEPTH
           @pos += 1
-          @out << byte.chr
+          @out << ((byte == 0x7B) ? "{" : "[")
           skip_space
-          if @pos < @size && @src[@pos] == closer
+          if @pos < @size && @src.getbyte(@pos) == closer
             @pos += 1
-            @out << closer.chr
+            @out << ((closer == 0x7D) ? "}" : "]")
             return false
           end
           stack << byte
@@ -134,7 +142,7 @@ module ProofAge
 
       def literal(word)
         stop = @pos + word.bytesize
-        return false if stop > @size || @src[@pos, word.bytesize] != word.bytes
+        return false if stop > @size || @src.byteslice(@pos, word.bytesize) != word.b
         @pos = stop
         @out << word
         true
@@ -143,31 +151,34 @@ module ProofAge
       # Copies a JSON number as written, after checking the JSON grammar.
       def number
         start = @pos
-        @pos += 1 if @src[@pos] == 0x2D
+        @pos += 1 if @src.getbyte(@pos) == 0x2D
         return false if @pos >= @size
-        if @src[@pos] == 0x30
+        first = @src.getbyte(@pos)
+        if first == 0x30
           @pos += 1
-        elsif @src[@pos].between?(0x31, 0x39)
+        elsif first.between?(0x31, 0x39)
           digits
         else
           return false
         end
-        if @pos < @size && @src[@pos] == 0x2E
+        if @pos < @size && @src.getbyte(@pos) == 0x2E
           @pos += 1
           return false if digits.zero?
         end
-        if @pos < @size && [0x65, 0x45].include?(@src[@pos])
+        if @pos < @size && [0x65, 0x45].include?(@src.getbyte(@pos))
           @pos += 1
-          @pos += 1 if @pos < @size && [0x2B, 0x2D].include?(@src[@pos])
+          @pos += 1 if @pos < @size && [0x2B, 0x2D].include?(@src.getbyte(@pos))
           return false if digits.zero?
         end
-        @out << @src[start...@pos].pack("C*")
+        @out << @src.byteslice(start, @pos - start)
         true
       end
 
       def digits
         count = 0
-        while @pos < @size && @src[@pos].between?(0x30, 0x39)
+        while @pos < @size
+          byte = @src.getbyte(@pos)
+          break unless byte.between?(0x30, 0x39)
           @pos += 1
           count += 1
         end
@@ -177,7 +188,8 @@ module ProofAge
       def hex4
         return nil if @pos + 4 > @size
         value = 0
-        @src[@pos, 4].each do |byte|
+        4.times do |offset|
+          byte = @src.getbyte(@pos + offset)
           digit = case byte
           when 0x30..0x39 then byte - 0x30
           when 0x61..0x66 then byte - 0x61 + 10
@@ -190,54 +202,54 @@ module ProofAge
         value
       end
 
-      # Reads a string at @pos (on the opening quote) and writes its canonical form.
+      # Reads a string at @pos (on the opening quote) and writes its canonical form. Runs of
+      # ordinary bytes are copied in one slice.
       def string
         @pos += 1
         @out << '"'
         loop do
-          return false if @pos >= @size
-          byte = @src[@pos]
+          stop = @src.index(STRING_STOP, @pos)
+          return false if stop.nil?
+          @out << @src.byteslice(@pos, stop - @pos) if stop > @pos
+          @pos = stop
+          byte = @src.getbyte(@pos)
           if byte == 0x22
             @pos += 1
             @out << '"'
             return true
           elsif byte < 0x20
             return false
-          elsif byte == 0x5C
-            @pos += 1
-            return false if @pos >= @size
-            esc = @src[@pos]
-            @pos += 1
-            if SIMPLE_ESCAPES.key?(esc)
-              write_codepoint(SIMPLE_ESCAPES[esc])
-            elsif esc == 0x75 # u
-              code = hex4
-              return false if code.nil?
-              if code.between?(0xD800, 0xDBFF)
-                # A high surrogate pairs with a following \uDC00-\uDFFF escape.
-                if @pos + 6 <= @size && @src[@pos] == 0x5C && @src[@pos + 1] == 0x75
-                  save = @pos
-                  @pos += 2
-                  low = hex4
-                  if low&.between?(0xDC00, 0xDFFF)
-                    write_codepoint(0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00))
-                    next
-                  end
-                  @pos = save
+          end
+          # a backslash
+          @pos += 1
+          return false if @pos >= @size
+          esc = @src.getbyte(@pos)
+          @pos += 1
+          if SIMPLE_ESCAPES.key?(esc)
+            write_codepoint(SIMPLE_ESCAPES[esc])
+          elsif esc == 0x75 # u
+            code = hex4
+            return false if code.nil?
+            if code.between?(0xD800, 0xDBFF)
+              # A high surrogate pairs with a following \uDC00-\uDFFF escape.
+              if @pos + 6 <= @size && @src.getbyte(@pos) == 0x5C && @src.getbyte(@pos + 1) == 0x75
+                save = @pos
+                @pos += 2
+                low = hex4
+                if low&.between?(0xDC00, 0xDFFF)
+                  write_codepoint(0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00))
+                  next
                 end
-                write_lone_surrogate(code)
-              elsif code.between?(0xDC00, 0xDFFF)
-                write_lone_surrogate(code)
-              else
-                write_codepoint(code)
+                @pos = save
               end
+              write_lone_surrogate(code)
+            elsif code.between?(0xDC00, 0xDFFF)
+              write_lone_surrogate(code)
             else
-              return false
+              write_codepoint(code)
             end
           else
-            # Copy the raw byte; the whole document was checked as UTF-8.
-            @out << byte.chr
-            @pos += 1
+            return false
           end
         end
       end
