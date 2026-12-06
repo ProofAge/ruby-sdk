@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "net/http"
+
 module ProofAge
   # The seam between the SDK and an HTTP library. An adapter is any object that answers
   # +call(request)+ with a {Response} (see the contract in AGENTS.md and the README).
@@ -30,5 +32,25 @@ module ProofAge
 
     # The answer is larger than {Request#max_body_bytes}.
     class BodyTooLarge < Error; end
+
+    # Failures that happen only while a connection is being made, so the request certainly did
+    # not leave: DNS failure (+SocketError+, which +Socket::ResolutionError+ subclasses on 3.3+;
+    # never name the subclass, 3.2 lacks it), a refused connection, an unreachable host or
+    # network, an address that cannot be assigned.
+    NEVER_SENT_ERRORS = [
+      SocketError, Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Errno::ENETUNREACH, Errno::EADDRNOTAVAIL
+    ].freeze
+
+    # Whether +error+, raised while a connection was being made, proves that nothing was sent:
+    # one of {NEVER_SENT_ERRORS}, or the TCP connect timing out. Net::HTTP raises
+    # +Net::OpenTimeout+ for the TCP connect (through +Timeout.timeout+, message "execution
+    # expired") and for the TLS handshake (its own message): over https only the first counts,
+    # because a server may have seen the handshake. A TLS failure is never "never sent".
+    #
+    # @param https [Boolean] whether the connection is TLS
+    def self.never_sent?(error, https:)
+      return true if NEVER_SENT_ERRORS.any? { |klass| error.is_a?(klass) }
+      error.is_a?(Net::OpenTimeout) && (!https || error.message.to_s.include?("execution expired"))
+    end
   end
 end
