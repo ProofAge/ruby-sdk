@@ -50,7 +50,7 @@ GEM
       connection_pool (>= 2.2.4, < 4)
     net-protocol (0.4.0)
       timeout
-    parallel (2.3.0)
+    parallel (1.28.0)
     parser (3.3.14.0)
       ast (~> 2.4.1)
       racc
@@ -132,6 +132,7 @@ DEPENDENCIES
   faraday (~> 2.0)
   faraday-net_http_persistent (~> 2.0)
   minitest (~> 5.25)
+  parallel (< 2.3)
   proofage!
   rack (~> 3.1)
   rake (~> 13.0)

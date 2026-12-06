@@ -21,4 +21,6 @@ end
 
 group :lint do
   gem "standard", "~> 1.0"
+  # parallel 2.3 (pulled in by rubocop) needs Ruby 3.3; the lockfile must resolve on the 3.2 floor.
+  gem "parallel", "< 2.3"
 end
