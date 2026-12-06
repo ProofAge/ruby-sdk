@@ -209,16 +209,16 @@ and the tolerance from `PROOFAGE_WEBHOOK_TOLERANCE` (seconds, default 300) unles
 Integer, a Float or anything with `to_f` that is not a String, such as `10.minutes`; `0`, a negative number, `NaN`,
 infinity or `"300"` raises `ArgumentError` when the receiver is built: nothing switches the time check off.
 
-**De-duplicate on the verified signature.** ProofAge retries a delivery your endpoint refused, and the signature alone
-has no replay protection inside the tolerance window. `X-ProofAge-Webhook-Delivery-Id` is **not covered by the HMAC**
-(an attacker who replays a captured delivery can change it), so use `event.delivery_id` only to correlate with the
-console's delivery log, and de-duplicate on `event.signature` (or a hash of timestamp and body) and apply status changes
-idempotently. Dispatch on `event.event` first: `data.updated` is a document correction, not a decision
-(`event.data_updated?`).
+**De-duplicate on `event.delivery_id`, which stays the same on every automatic retry** (a manual resend gets a new one).
+ProofAge retries a delivery your endpoint refused, and it signs every retry again with a new timestamp, so the signature
+is not a de-duplication key. The delivery ID is not covered by the signature, so also apply status changes idempotently.
+Dispatch on `event.event` first: `data.updated` is a document correction, not a decision (`event.data_updated?`).
+A body that was re-encoded in transit is also accepted when its canonical JSON form matches the signature; that
+fallback is skipped for bodies over 128 KiB, which are checked against their raw bytes only.
 
 ```ruby
-event.signature     # the verified X-HMAC-Signature: the key to de-duplicate on
-event.delivery_id   # the delivery-id header, unsigned
+event.delivery_id   # the delivery-id header: the same on every automatic retry; not covered by the signature
+event.signature     # the verified X-HMAC-Signature (a retry carries a new one)
 event.raw_body      # the bytes received
 event.to_h          # the parsed JSON
 ```
@@ -248,9 +248,9 @@ class ProofageWebhooksController < ActionController::Base
   def create
     event = ProofAge::Webhook.verify!(request.raw_post, request.headers) # raw_post reads the whole body
     return head :ok if event.data_updated?
-    return head :ok if ProcessedWebhook.exists?(signature: event.signature) # de-duplicate
+    return head :ok if ProcessedWebhook.exists?(delivery_id: event.delivery_id) # de-duplicate
 
-    ProcessProofAgeEvent.perform_later(event.to_h, event.signature)
+    ProcessProofAgeEvent.perform_later(event.to_h, event.delivery_id)
     head :ok
   rescue ProofAge::WebhookVerificationError => e
     head e.http_status # e.code says which check failed
@@ -268,7 +268,7 @@ require "proofage"
 
 post "/webhooks/proofage" do
   event = ProofAge::Webhook.verify!(request.body.read, request.env) # a Rack env Hash works as the headers
-  halt 200 if ProcessedWebhook.seen?(event.signature)
+  halt 200 if ProcessedWebhook.seen?(event.delivery_id)
   process(event)
   status 200
   ""
@@ -331,7 +331,9 @@ client.request(:post, "verifications", body: {external_id: "x"}, idempotency_key
 ```
 
 `endpoint` is relative to `/v1/`; you escape path segments (`ProofAge::Signing.raw_url_encode`). An endpoint containing
-`?`, `#`, a backslash, a space, a control character or a `.`/`..` segment raises `ArgumentError`.
+`?`, `#`, a backslash, a space, a control character or a `.`/`..` segment raises `ArgumentError`, and so does a query
+key that is all digits or contains `.`, a space, `[` or `]` (the server rewrites such keys, so the signature would not
+match; the typed methods never send them).
 
 ## Threads, fibers and forks
 

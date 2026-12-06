@@ -173,7 +173,7 @@ hours. There is no whole-call deadline: `timeout` bounds each socket wait.
   sends any signed JSON request and returns the parsed JSON (a Hash with String keys), for a field or an
   endpoint the SDK does not model yet; `endpoint` is relative to `/{version}/`, and the caller escapes
   path segments (`ProofAge::Signing.raw_url_encode`). An endpoint with `?`, `#`, a backslash, a space, a
-  control character or a `.`/`..` segment raises `ArgumentError`.
+  control character or a `.`/`..` segment raises `ArgumentError`, and so does a `query:` key that is all digits or contains `.`, a space, `[` or `]` (the server re-normalises such keys, so the signature would not match).
 
 ## Endpoints
 
@@ -298,10 +298,9 @@ Headers: `X-Auth-Client` (api key), `X-Timestamp` (unix seconds), `X-HMAC-Signat
 (= hex HMAC-SHA256 of `{timestamp}.{rawJsonBody}` with the active secret key, or for a webhook
 subscription the secret key that created it while that key exists),
 `X-ProofAge-Webhook-Delivery-Id` (the same on every automatic retry of one delivery, a new one on a
-manual resend). The delivery ID is **not covered by the HMAC**: use it only to correlate with the
-console's delivery log. ProofAge retries a delivery your endpoint refused, and the signature alone has
-no replay protection inside the tolerance window, so **de-duplicate on the verified signature** (or a
-hash of timestamp and body) and apply status changes idempotently.
+manual resend). **De-duplicate on `event.delivery_id`, which stays the same on every automatic retry.**
+ProofAge signs every retry again with a new timestamp, so the signature is not a de-duplication key.
+The delivery ID is not covered by the signature, so also apply status changes idempotently.
 
 ```ruby
 # Rails: a mounted Rack app. No controller, no CSRF exemption, and the body is capped at 1 MiB.
@@ -320,7 +319,7 @@ end
 - `ProofAge::Webhook.verify!(raw_body, headers, **opts)` verifies and parses; `headers` is a Rack env Hash (`HTTP_X_HMAC_SIGNATURE`), a Hash of header names in any case, or any object answering `[]` with header names (`ActionDispatch::Http::Headers`). `verify_request!(request, **opts)` reads the body from `rack.input` (at most `max_body_bytes`, default 1 MiB, refused before any hashing otherwise; an `ActionDispatch::Request` is read with `raw_post`, which reads everything). `ProofAge::Webhook.verify_signature!(raw_body:, signature:, timestamp:, auth_client:, api_key: nil, secret_key: nil, tolerance: nil, now: nil)` is the core check and returns `true` or raises. `ProofAge::Webhook.parse(raw_body)` parses without verifying. `ProofAge::Webhook.sign(raw_body, secret_key:, timestamp:)` makes a signature for tests and mock senders.
 - `ProofAge::WebhookApp.new(api_key: nil, secret_key: nil, tolerance: nil, max_body_bytes: 1_048_576, rescue_errors: false) { |event, env| … }` is a Rack app: the error's `http_status` on a failed check (401, 400 for `INVALID_PAYLOAD`, 413 for an oversized body, 500 for a misconfiguration), 200 after the block returns, always with an empty body (`content-type: text/plain`, lower-case header names). An exception from the block is **re-raised** (the server answers 500 and your error reporter sees it; ProofAge retries the delivery); with `rescue_errors: true` it is answered 500 and its class and message go to `env["rack.errors"]`. The HTTP method is not checked.
 - Keys fall back to `ProofAge.configuration` and then `PROOFAGE_API_KEY`, `PROOFAGE_SECRET_KEY`. The tolerance falls back to `PROOFAGE_WEBHOOK_TOLERANCE` (seconds, a positive integer, anything else ignored), then 300, in both directions. An explicit `tolerance:` must be an Integer, a Float or anything answering `to_f` that is not a String (an `ActiveSupport::Duration` such as `10.minutes` works), finite and above zero; anything else (`0`, a negative number, `NaN`, infinity, `"300"`, a Complex) raises `ArgumentError` when the receiver is built or called. **Nothing switches the time check off.**
-- Pass the body **exactly as received**. A body that a proxy or framework re-encoded (whitespace removed, `\/` and `\uXXXX` escapes changed) is also accepted when its canonical JSON form (`JSON.stringify(JSON.parse(body))`, number literals kept as written) matches the signature.
+- Pass the body **exactly as received**. A body that a proxy or framework re-encoded (whitespace removed, `\/` and `\uXXXX` escapes changed) is also accepted when its canonical JSON form (`JSON.stringify(JSON.parse(body))`, number literals kept as written) matches the signature (skipped for bodies over 128 KiB, which are checked against their raw bytes only).
 - A repeated `X-HMAC-Signature`, `X-Timestamp` or `X-Auth-Client` header (an Array, or a value with a comma, as Rack joins repeats) is `INVALID_SIGNATURE`.
 - Error codes (`WebhookVerificationError#code`, `#http_status`), in check order: `INVALID_SIGNATURE` for a repeated header; `MISSING_SIGNATURE`, `MISSING_TIMESTAMP`, `MISSING_AUTH_CLIENT` (401); `CONFIGURATION_ERROR` (500, keys missing — checked after the three headers); `INVALID_AUTH_CLIENT`, `MISSING_TIMESTAMP` for a timestamp that is not 1 to 12 digits, `TIMESTAMP_TOO_OLD`, `INVALID_SIGNATURE` (401); `INVALID_PAYLOAD` (400, correctly signed but empty, not a JSON object, not UTF-8 or not parseable); `PAYLOAD_TOO_LARGE` (413).
 - `ProofAge::WebhookEvent` (a `Model`; timestamps stay Strings and loosely specified blocks are returned as received, so a format change on the sender's side cannot make parsing fail):
@@ -341,8 +340,8 @@ duplicate_count       Integer
 duplicate_of          Hash               { verification_id, external_id }
 fingerprint_signals   Hash | nil         nil on a subscription delivery without include_document_data, and when webhook_include_document_data is false
 manual_moderation     Hash | nil         after a console approve/decline: action, reason, source, performed_by (nil without document data), source_status, source_reason
-delivery_id           String | nil       from X-ProofAge-Webhook-Delivery-Id, not part of the body, not signed
-signature             String             the verified X-HMAC-Signature: de-duplicate on it
+delivery_id           String | nil       from X-ProofAge-Webhook-Delivery-Id, not part of the body, not signed; the same on every automatic retry: de-duplicate on it
+signature             String             the verified X-HMAC-Signature (a retry carries a new one: not a de-duplication key)
 raw_body              String             the body as received (binary)
 ```
 

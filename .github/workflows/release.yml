@@ -4,6 +4,12 @@ name: release
 # stored anywhere. One-time setup on rubygems.org (an account with MFA): add a pending trusted
 # publisher for the gem "proofage" with repository ProofAge/ruby-sdk, workflow release.yml and
 # environment release.
+#
+# rubygems/release-gem only runs `bundle exec rake release` with a trusted-publishing credential.
+# Bundler's `rake release` is: build, guard_clean (git diff must be empty and everything committed,
+# so nothing here may change Gemfile.lock), then "tag and push unless already_tagged?", then
+# `gem push`. This job runs on the pushed tag, so the tag exists and `rake release` neither tags
+# nor pushes: only the build and `gem push` run. It creates no GitHub release.
 on:
   push:
     tags: ["v*"]
@@ -18,7 +24,7 @@ jobs:
     environment: release
     permissions:
       id-token: write # trusted publishing
-      contents: write # rubygems/release-gem creates the GitHub release
+      contents: read # the tag is already pushed: nothing is written back to the repository
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
@@ -28,4 +34,6 @@ jobs:
       - name: the tag matches the version and the changelog and is not published yet
         run: scripts/check-release.sh "${GITHUB_REF_NAME}"
       - run: bundle exec rake test
+      - name: nothing above changed a tracked file (rake release refuses a dirty tree)
+        run: git diff --exit-code && test -z "$(git status --porcelain)"
       - uses: rubygems/release-gem@v1
