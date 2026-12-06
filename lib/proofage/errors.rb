@@ -189,7 +189,7 @@ module ProofAge
         return Parsed.new(message.is_a?(String) ? message : nil, inner, field_errors)
       end
 
-      flat = top.reject { |key, _| key == "errors" }
+      flat = top.except("errors")
       message = flat["message"]
       Parsed.new(message.is_a?(String) ? message : nil, flat.empty? ? nil : flat, field_errors)
     end

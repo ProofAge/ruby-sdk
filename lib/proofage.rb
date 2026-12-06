@@ -53,9 +53,7 @@ module ProofAge
     # The global settings: the source of {.client} and the default keys of the webhook helpers.
     #
     # @return [Configuration]
-    def configuration
-      @configuration
-    end
+    attr_reader :configuration
 
     # Stores the settings and drops the memoised {.client}.
     #

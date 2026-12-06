@@ -23,7 +23,7 @@ class CanonicalJsonTest < Minitest::Test
   end
 
   def test_numbers_and_literals_are_copied_as_written
-    assert_canon '[1.0,1e5,-0,0.10,1E+2,-1.5e-3,true,false,null,12345678901234567890]', "[1.0, 1e5, -0, 0.10, 1E+2, -1.5e-3, true, false, null, 12345678901234567890]"
+    assert_canon "[1.0,1e5,-0,0.10,1E+2,-1.5e-3,true,false,null,12345678901234567890]", "[1.0, 1e5, -0, 0.10, 1E+2, -1.5e-3, true, false, null, 12345678901234567890]"
   end
 
   def test_string_escapes
@@ -60,9 +60,9 @@ class CanonicalJsonTest < Minitest::Test
 
   def test_invalid_documents_have_no_canonical_form
     [
-      "", " ", "{", "}", "[", "[1,]", "[,1]", '{"a":1,}', '{"a"}', '{"a":}', '{a:1}', "{'a':1}", "[1 2]", '{"a":1 "b":2}',
+      "", " ", "{", "}", "[", "[1,]", "[,1]", '{"a":1,}', '{"a"}', '{"a":}', "{a:1}", "{'a':1}", "[1 2]", '{"a":1 "b":2}',
       "01", "-", "1.", ".5", "1e", "1e+", "+1", "--1", "tru", "nulll", "NaN", "Infinity", '"a', '"\\q"', '"\\u12"', '"\\u12zz"',
-      "\"a\nb\"", "\"\t\"", "[1] x", '{"a":1}}', "[1]]", '{"a":1,}', '{1:2}', '[1,,2]', '"\\', '{"a":"b" "c"}'
+      "\"a\nb\"", "\"\t\"", "[1] x", '{"a":1}}', "[1]]", '{"a":1,}', "{1:2}", "[1,,2]", '"\\', '{"a":"b" "c"}'
     ].each do |text|
       assert_nil canon(text), text.inspect
     end

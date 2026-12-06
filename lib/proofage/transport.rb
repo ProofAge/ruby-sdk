@@ -34,7 +34,7 @@ module ProofAge
     # +query+ is normalised and signed as sent, +body+ is a binary String (the raw JSON, or the
     # whole multipart body) or nil.
     Call = Struct.new(:method, :endpoint, :query, :body, :content_type, :multipart, :fields, :file_hashes,
-      :idempotency_key, :accept, keyword_init: true) do
+      :idempotency_key, :accept) do
       def read?
         %w[GET HEAD].include?(method)
       end
@@ -114,7 +114,7 @@ module ProofAge
           skew_resent = true
           next
         end
-        retry_after = response.status == 429 ? parse_retry_after(response.headers) : nil
+        retry_after = (response.status == 429) ? parse_retry_after(response.headers) : nil
         raise api_error(call, response, retry_after)
       end
     end
@@ -211,12 +211,10 @@ module ProofAge
     def parse_retry_after(headers)
       value = headers["retry-after"].to_s.strip
       return nil if value.empty?
-      seconds = begin
-        Float(value)
-      rescue ArgumentError
-        nil
+      if value.match?(/\A[0-9]+(?:\.[0-9]+)?\z/)
+        seconds = value.to_f
+        return seconds if seconds < 1e9
       end
-      return seconds if seconds && seconds >= 0 && seconds < 1e9
       begin
         [Time.httpdate(value) - @clock.call, 0.0].max
       rescue ArgumentError

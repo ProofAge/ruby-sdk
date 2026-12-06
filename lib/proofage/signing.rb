@@ -143,7 +143,7 @@ module ProofAge
       cleaned = params.is_a?(Hash) ? params.reject { |_, value| value.nil? } : params
       return nil if cleaned.is_a?(Hash) && cleaned.empty?
       text = JSON.generate(normalize_json(cleaned))
-      text == "{}" ? nil : text
+      (text == "{}") ? nil : text
     rescue JSON::GeneratorError, JSON::NestingError, EncodingError => e
       raise ArgumentError, "the request body cannot be encoded as JSON: #{e.message}"
     end

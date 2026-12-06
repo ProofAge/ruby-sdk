@@ -14,11 +14,11 @@ module ProofAge
     # (a larger answer must raise {BodyTooLarge}); +streaming+ is true for a download, where the
     # adapter yields the chunks of a 2xx body to its block instead of buffering them.
     Request = Struct.new(:verb, :url, :headers, :body, :open_timeout, :read_timeout, :write_timeout,
-      :max_body_bytes, keyword_init: true)
+      :max_body_bytes)
 
     # The answer. +status+ is an Integer, +headers+ a Hash with lower-case String keys and
     # String values, +body+ a binary String (nil when the 2xx body went to a block).
-    Response = Struct.new(:status, :headers, :body, keyword_init: true)
+    Response = Struct.new(:status, :headers, :body)
 
     # Anything an adapter could not complete. Set the original exception as +cause+.
     class Error < StandardError; end

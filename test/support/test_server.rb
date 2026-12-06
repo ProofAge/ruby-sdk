@@ -6,7 +6,7 @@ require "socket"
 # is parsed (request line, headers, a Content-Length body) and handed to the block, which writes
 # the response to the socket itself (so it can stall, drop, stream or lie).
 class TestServer
-  Request = Struct.new(:line, :verb, :target, :headers, :body, :connection_id, keyword_init: true)
+  Request = Struct.new(:line, :verb, :target, :headers, :body, :connection_id)
 
   attr_reader :port, :requests, :connections
 
@@ -34,7 +34,7 @@ class TestServer
   end
 
   def self.respond(io, status, body = "", headers = {})
-    head = +"HTTP/1.1 #{status} X\r\n"
+    head = "HTTP/1.1 #{status} X\r\n"
     all = {"Content-Length" => body.bytesize.to_s}.merge(headers)
     all.each { |name, value| head << "#{name}: #{value}\r\n" }
     io.write("#{head}\r\n#{body}")

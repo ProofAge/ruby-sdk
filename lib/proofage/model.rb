@@ -83,7 +83,11 @@ module ProofAge
           value
         end
       elsif type.is_a?(Array)
-        value.is_a?(Array) ? value.map { |item| item.is_a?(Hash) ? type.first.new(item) : item } : value
+        if value.is_a?(Array)
+          value.map { |item| item.is_a?(Hash) ? type.first.new(item) : item }
+        else
+          value
+        end
       else
         value.is_a?(Hash) ? type.new(value) : value
       end

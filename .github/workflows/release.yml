@@ -1,0 +1,31 @@
+name: release
+
+# Pushing a tag vX.Y.Z publishes the gem to rubygems.org through trusted publishing: no API key is
+# stored anywhere. One-time setup on rubygems.org (an account with MFA): add a pending trusted
+# publisher for the gem "proofage" with repository ProofAge/ruby-sdk, workflow release.yml and
+# environment release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      id-token: write # trusted publishing
+      contents: write # rubygems/release-gem creates the GitHub release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - name: the tag matches the version and the changelog and is not published yet
+        run: scripts/check-release.sh "${GITHUB_REF_NAME}"
+      - run: bundle exec rake test
+      - uses: rubygems/release-gem@v1

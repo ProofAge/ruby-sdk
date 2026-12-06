@@ -57,7 +57,7 @@ module ProofAge
       # @param cursor [String, nil] the +next_cursor+ of the previous page
       # @return [VerificationList]
       def list(status: nil, external_id: nil, limit: nil, cursor: nil)
-        statuses = status.nil? ? nil : Array(status).map(&:to_s).join(",")
+        statuses = status.nil? ? nil : Array(status).join(",")
         query = {status: statuses, external_id: external_id, limit: limit, cursor: cursor}
         VerificationList.new(@transport.run(@transport.json_call("GET", "verifications", query: query)))
       end

@@ -1,6 +1,6 @@
 /.bundle/
 /vendor/
-/pkg/
+pkg/
 /tmp/
 /coverage/
 *.gem

@@ -1,0 +1,70 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.ruby }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      # The suite must run with frozen string literals as the default, as Ruby 4 will.
+      RUBYOPT: --enable-frozen-string-literal
+      # JRuby and TruffleRuby skip the linter: standard's dependencies are heavy there.
+      BUNDLE_WITHOUT: ${{ (startsWith(matrix.ruby, 'jruby') || startsWith(matrix.ruby, 'truffleruby')) && 'lint' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        ruby: ["3.2", "3.3", "3.4", "4.0", "jruby-10.0", "truffleruby"]
+        include:
+          - { os: windows-latest, ruby: "3.2" }
+          - { os: windows-latest, ruby: "4.0" }
+          - { os: macos-latest, ruby: "3.2" }
+          - { os: macos-latest, ruby: "4.0" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - name: Node (the stand-in API runs on it)
+        run: node --version
+      - run: bundle exec rake test
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - name: standard
+        run: bundle exec standardrb
+      - name: the gem builds with no warning and carries only what it should
+        run: |
+          set -euo pipefail
+          output="$(gem build proofage.gemspec 2>&1)"
+          echo "$output"
+          if echo "$output" | grep -qi 'warning'; then
+            echo "gem build warned"
+            exit 1
+          fi
+          gem spec proofage-*.gem files | ruby -ryaml -e 'puts YAML.safe_load(STDIN.read).sort'
+      - name: the spec and the contract are bundled
+        run: test -s openapi.json && test -s AGENTS.md
+
+  # The runtime harness (runtimes/run.sh: Alpine, Lambda, forks, frameworks, faraday) is added
+  # with the harness itself; the rest of its targets run locally before a release.

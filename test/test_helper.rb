@@ -89,7 +89,11 @@ module TestSupport
   end
 
   def response(status, body = nil, headers = {})
-    payload = body.nil? ? nil : (body.is_a?(String) ? body : JSON.generate(body))
+    payload = if body.nil?
+      nil
+    else
+      (body.is_a?(String) ? body : JSON.generate(body))
+    end
     h = {"content-type" => "application/json"}.merge(headers)
     ProofAge::HTTP::Response.new(status: status, headers: h, body: payload&.b)
   end

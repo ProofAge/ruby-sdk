@@ -219,7 +219,7 @@ module ProofAge
                   save = @pos
                   @pos += 2
                   low = hex4
-                  if low && low.between?(0xDC00, 0xDFFF)
+                  if low&.between?(0xDC00, 0xDFFF)
                     write_codepoint(0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00))
                     next
                   end
@@ -247,12 +247,12 @@ module ProofAge
       end
 
       def write_codepoint(code)
-        if ESCAPES.key?(code)
-          @out << ESCAPES[code]
+        @out << if ESCAPES.key?(code)
+          ESCAPES[code]
         elsif code < 0x20
-          @out << format("\\u%04x", code)
+          format("\\u%04x", code)
         else
-          @out << [code].pack("U").b
+          [code].pack("U").b
         end
       end
     end

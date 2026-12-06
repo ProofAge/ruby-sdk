@@ -99,9 +99,8 @@ module ProofAge
         HTTP::Response.new(status: status, headers: headers, body: body)
       rescue HTTP::Error
         raise
-      rescue Net::OpenTimeout => e
-        raise HTTP::TimeoutError, e.message.to_s
-      rescue Net::ReadTimeout, Net::WriteTimeout, Timeout::Error => e
+      rescue Timeout::Error => e
+        # Net::ReadTimeout, Net::WriteTimeout and (for a reconnect inside the request) Net::OpenTimeout.
         raise HTTP::TimeoutError, "#{e.class}: #{e.message}"
       rescue Errno::ECONNREFUSED, SocketError => e
         # Net::HTTP reconnects by itself when it finds an idle connection closed; a refused

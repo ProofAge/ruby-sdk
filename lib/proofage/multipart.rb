@@ -52,7 +52,7 @@ module ProofAge
       elsif !file.is_a?(String) && file.respond_to?(:path) && file.path
         File.basename(file.path.to_s)
       end
-      name.nil? || name.to_s.empty? ? "upload.bin" : name.to_s
+      (name.nil? || name.to_s.empty?) ? "upload.bin" : name.to_s
     end
 
     # The content type the caller's object carries (an UploadedFile), if any.

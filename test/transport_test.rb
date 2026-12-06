@@ -57,7 +57,7 @@ class TransportTest < Minitest::Test
     client(adapter, sdk_tokens: ["shopify-app/1.4.0", "RUBY/9"]).workspace.get
     adapter.requests.each do |request|
       assert_equal "shopify-app/1.4.0 ruby/#{ProofAge::VERSION}", request.headers["X-ProofAge-Sdk"]
-      assert_match %r{\AProofAge-Ruby/#{Regexp.escape(ProofAge::VERSION)} \(Ruby [\w.+-]+; [\w.+-]+\)\z}, request.headers["User-Agent"]
+      assert_match %r{\AProofAge-Ruby/#{Regexp.escape(ProofAge::VERSION)} \(Ruby [\w.+-]+; [\w.+-]+\)\z}o, request.headers["User-Agent"]
       assert_equal "application/json", request.headers["Accept"]
     end
   end
