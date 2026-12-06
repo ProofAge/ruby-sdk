@@ -102,8 +102,14 @@ class PackagingTest < Minitest::Test
     script = File.join(ROOT, "scripts", "check-release.sh")
     env = {"PROOFAGE_RUBYGEMS_API" => "http://127.0.0.1:#{server.addr[1]}"}
     out, status = Open3.capture2e(env, script, "v#{ProofAge::VERSION}")
-    refute status.success?, "the changelog heading still says Unreleased: #{out}"
-    assert_includes out, "Unreleased"
+    if File.read(File.join(ROOT, "CHANGELOG.md")).include?("## [#{ProofAge::VERSION}] - Unreleased")
+      refute status.success?, "the changelog heading still says Unreleased: #{out}"
+      assert_includes out, "Unreleased"
+    else
+      # The release commit has dated the heading: the script must now accept the unpublished version.
+      assert status.success?, out
+      assert_includes out, "is not published yet"
+    end
     out, status = Open3.capture2e(env, script, "v9.9.9")
     refute status.success?
     assert_includes out, "does not match"
