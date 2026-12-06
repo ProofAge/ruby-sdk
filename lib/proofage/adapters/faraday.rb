@@ -62,7 +62,6 @@ module ProofAge
       # @return [HTTP::Response]
       def call(request, &block)
         url, query = request.url.split("?", 2)
-        https = url.start_with?("https:")
         buffer = String.new(encoding: Encoding::BINARY)
         handler = block && stream_handler(buffer, request.max_body_bytes, block)
         headers = request.headers
@@ -79,16 +78,15 @@ module ProofAge
             req.options.write_timeout = request.write_timeout
             req.options.on_data = handler if handler
           end
-        rescue ::Faraday::TimeoutError => e
-          raise HTTP::TimeoutError, describe(e)
+        rescue HTTP::BlockFailure => failure
+          raise failure.original # what the caller's block raised, unchanged (Faraday would call ENOSPC a network error)
         rescue ::Faraday::SSLError => e
           raise HTTP::Error, describe(e)
-        rescue ::Faraday::ConnectionFailed => e
-          wrapped = e.wrapped_exception || e
-          raise HTTP::ConnectError, describe(e) if HTTP.never_sent?(wrapped, https: https)
-          raise HTTP::TimeoutError, describe(e) if wrapped.is_a?(::Timeout::Error)
-          raise HTTP::Error, describe(e)
         rescue ::Faraday::Error => e
+          wrapped = (e.respond_to?(:wrapped_exception) && e.wrapped_exception) || e
+          # Only the connect phase proves that nothing was sent: Net::HTTP's message says which.
+          raise HTTP::ConnectError, describe(e) if HTTP.never_sent?(wrapped)
+          raise HTTP::TimeoutError, describe(e) if e.is_a?(::Faraday::TimeoutError) || wrapped.is_a?(::Timeout::Error)
           raise HTTP::Error, describe(e)
         end
         build_response(response, buffer, block, request.max_body_bytes)
@@ -98,10 +96,11 @@ module ProofAge
 
       # Chunks of a 2xx go to the caller's block; anything else is buffered (capped).
       def stream_handler(buffer, limit, block)
+        guarded = HTTP.guard_block(block)
         proc do |chunk, _size, env|
           status = env.respond_to?(:status) ? env.status : nil
           if status && (200..299).cover?(status)
-            block.call(chunk.b) unless chunk.empty?
+            guarded.call(chunk.b) unless chunk.empty?
           else
             buffer << chunk
             # Only an error answer (a known non-2xx status) is capped.

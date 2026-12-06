@@ -16,6 +16,7 @@ end
 group :test do
   gem "activesupport"
   gem "faraday", "~> 2.0"
+  gem "faraday-net_http_persistent", "~> 2.0"
 end
 
 group :lint do

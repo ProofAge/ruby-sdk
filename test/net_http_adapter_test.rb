@@ -252,6 +252,32 @@ class NetHttpAdapterTest < Minitest::Test
     assert_equal '{"error":{"code":"MEDIA_NOT_FOUND"}}', response.body
   end
 
+  def test_an_exception_from_the_block_comes_out_unchanged_and_closes_the_connection
+    s = streaming_server
+    a = adapter
+    [Errno::ENOSPC.new("disk full"), IOError.new("closed stream"), Timeout::Error.new("block timeout"), SocketError.new("x"),
+      Errno::ECONNREFUSED.new, RuntimeError.new("rt")].each do |failure|
+      error = assert_raises(failure.class, failure.class.to_s) { a.call(req(s.url("/stream"))) { |_chunk| raise failure } }
+      assert_same failure, error, "the original exception object, not a transport error"
+      refute_kind_of ProofAge::HTTP::Error, error
+    end
+    assert_next_request_gets_its_own_answer_after(a, s, 6)
+  end
+
+  def assert_next_request_gets_its_own_answer_after(a, s, broken)
+    assert_equal "answer-for-/next", a.call(req(s.url("/next"))).body
+    assert_equal broken + 1, s.connections, "every half-read connection was closed, none reused"
+  end
+
+  def test_a_head_request_does_not_wait_for_a_body
+    s = server { |request, io| io.write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n") && ((request.verb == "HEAD") ? nil : io.write("hello")) }
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    response = adapter.call(req(s.url("/x"), verb: "HEAD", read_timeout: 3.0))
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 1.5
+    assert_equal 200, response.status
+    assert_equal "5", response.headers["content-length"]
+  end
+
   # --- caps ------------------------------------------------------------------------------
 
   def test_a_body_over_the_cap_raises_and_closes_the_connection
@@ -311,24 +337,28 @@ class NetHttpAdapterTest < Minitest::Test
     refute_kind_of ProofAge::HTTP::ConnectError, error
   end
 
-  def test_never_sent_classification
-    refute ProofAge::HTTP.never_sent?(Errno::ECONNRESET.new, https: false)
-    refute ProofAge::HTTP.never_sent?(Errno::EPIPE.new, https: false)
-    refute ProofAge::HTTP.never_sent?(EOFError.new, https: false)
-    refute ProofAge::HTTP.never_sent?(Net::ReadTimeout.new, https: false)
-    refute ProofAge::HTTP.never_sent?(OpenSSL::SSL::SSLError.new, https: true)
+  def connect_message(detail = "Connection refused") = "Failed to open TCP connection to 10.0.0.1:443 (#{detail})"
+
+  def test_never_sent_needs_the_connect_phase_evidence_for_every_class
+    # The same classes raised after the connection was open (a read or write) are not "never sent".
     [Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Errno::ENETUNREACH, Errno::EADDRNOTAVAIL, SocketError].each do |klass|
-      assert ProofAge::HTTP.never_sent?(klass.new, https: true), klass.to_s
+      assert ProofAge::HTTP.never_sent?(klass.new.exception(connect_message)), "#{klass} from the connect"
+      refute ProofAge::HTTP.never_sent?(klass.new.exception("read failed")), "#{klass} later"
+      refute ProofAge::HTTP.never_sent?(klass.new), "#{klass} with no message"
     end
+    refute ProofAge::HTTP.never_sent?(Errno::ECONNRESET.new.exception(connect_message))
+    refute ProofAge::HTTP.never_sent?(EOFError.new)
+    refute ProofAge::HTTP.never_sent?(Net::ReadTimeout.new)
+    refute ProofAge::HTTP.never_sent?(OpenSSL::SSL::SSLError.new(connect_message))
     # The messages Net::HTTP really raises for a TCP connect that times out, per Ruby version.
     ["Failed to open TCP connection to 10.0.0.1:443 (execution expired)",
       "Failed to open TCP connection to 10.0.0.1:443 (user specified timeout for 10.0.0.1:443)",
       "Failed to open TCP connection to 10.0.0.1:443 (user specified timeout for 10.0.0.1 port 443)"].each do |message|
-      assert ProofAge::HTTP.never_sent?(Net::OpenTimeout.new(message), https: true), message
+      assert ProofAge::HTTP.never_sent?(Net::OpenTimeout.new(message)), message
     end
-    assert ProofAge::HTTP.never_sent?(Net::OpenTimeout.new("anything"), https: false)
-    refute ProofAge::HTTP.never_sent?(Net::OpenTimeout.new("Net::OpenTimeout"), https: true), "a TLS handshake timeout"
-    refute ProofAge::HTTP.never_sent?(Net::OpenTimeout.new("SSL/TLS handshake timed out"), https: true)
+    refute ProofAge::HTTP.never_sent?(Net::OpenTimeout.new("anything")), "no evidence, even over http"
+    refute ProofAge::HTTP.never_sent?(Net::OpenTimeout.new("Net::OpenTimeout")), "a TLS handshake timeout"
+    refute ProofAge::HTTP.never_sent?(Net::OpenTimeout.new("SSL/TLS handshake timed out"))
   end
 
   # --- proxy -----------------------------------------------------------------------------
@@ -348,27 +378,51 @@ class NetHttpAdapterTest < Minitest::Test
     end
   end
 
+  def test_proxy_credentials_are_percent_decoded
+    proxy = server { |_r, io| TestServer.respond(io, 200, "via-proxy") }
+    with_env("http_proxy" => "http://us%40er:p%40ss%3Aword@127.0.0.1:#{proxy.port}", "HTTP_PROXY" => nil, "no_proxy" => nil, "NO_PROXY" => nil, "REQUEST_METHOD" => nil) do
+      assert_equal "via-proxy", adapter.call(req("http://203.0.113.9/v1/x")).body
+    end
+    assert_equal "Basic #{["us@er:p@ss:word"].pack("m0")}", proxy.requests.first.headers["proxy-authorization"]
+    assert_nil ProofAge::HTTP::NetHTTPAdapter.new.send(:decode_userinfo, nil)
+  end
+
   # --- fork guard ------------------------------------------------------------------------
 
-  def test_a_forked_child_never_uses_the_parents_pooled_connection
+  # Spies on Net::HTTP#finish: a child must never call it on a connection it inherited, because on
+  # an SSL socket it would send a TLS close_notify on the socket the parent still uses.
+  module FinishSpy
+    def finish
+      (Thread.main[:finished] ||= []) << object_id
+      super
+    end
+  end
+
+  def test_a_forked_child_never_uses_or_finishes_the_parents_pooled_connection
     skip "fork is not available" unless Process.respond_to?(:fork) && RUBY_ENGINE != "jruby"
     s = server { |request, io| TestServer.respond(io, 200, "pid-#{request.headers["x-marker"]}") }
     a = adapter
     assert_equal "pid-parent", a.call(req(s.url("/x"), headers: {"X-Marker" => "parent"})).body
     assert_equal 1, s.connections
+    inherited = a.instance_variable_get(:@idle).map { |c| c.http.object_id }
+    refute_empty inherited
 
     reader, writer = IO.pipe
     pid = fork do
       reader.close
+      Net::HTTP.prepend(FinishSpy)
       answer = a.call(req(s.url("/x"), headers: {"X-Marker" => "child"})).body
-      a.close
-      writer.write(answer)
+      a.close # the child's own connection is finished, the inherited one is only dropped
+      writer.write(JSON.generate(answer: answer, finished: Thread.main[:finished] || [], inherited: inherited))
       writer.close
       exit!(0)
     end
     writer.close
-    assert_equal "pid-child", reader.read
+    child = JSON.parse(reader.read)
     Process.wait(pid)
+    assert_equal "pid-child", child["answer"]
+    assert_empty child["finished"] & child["inherited"], "finish was called on a connection inherited from the parent"
+    refute_empty child["finished"], "the spy works: the child's own connection was finished by close"
     assert_equal 2, s.connections, "the child opened its own connection"
     assert_equal "pid-parent", a.call(req(s.url("/x"), headers: {"X-Marker" => "parent"})).body
     assert_equal 2, s.connections, "the parent's pooled connection survived the child"

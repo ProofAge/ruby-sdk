@@ -208,6 +208,17 @@ module EndToEndScenarios
     assert_nil entry["contentType"]
   end
 
+  def test_an_exception_from_a_download_block_is_not_a_transport_error
+    c = new_client(retry_attempts: 3)
+    c.verifications.upload_media(VID, file: ALL_BYTES, type: "selfie") # so that the download has chunks
+    [Errno::ENOSPC.new("No space left on device"), IOError.new("closed stream"), Timeout::Error.new("block timeout")].each do |failure|
+      error = assert_raises(failure.class, failure.class.to_s) { c.verifications.download_media(VID, "media-1") { |_chunk| raise failure } }
+      assert_same failure, error, "the caller's own exception, unchanged"
+    end
+    # The connection that was half read is gone; the next call gets its own answer.
+    assert_equal "ws_1", c.workspace.get.id
+  end
+
   def test_threads_share_one_client
     c = new_client
     results = Array.new(8) { |i| Thread.new { Array.new(5) { c.verifications.get(VID).id } } }.flat_map(&:value)

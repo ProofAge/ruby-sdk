@@ -54,10 +54,12 @@ module ProofAge
         connection = checkout(uri, request)
         keep = false
         begin
-          response = perform(connection.http, request, uri, &block)
+          response = perform(connection.http, request, uri, &HTTP.guard_block(block))
           # Only a fully read answer on a connection the server did not close goes back.
           keep = !response.headers["connection"].to_s.downcase.include?("close")
           response
+        rescue HTTP::BlockFailure => failure
+          raise failure.original # what the caller's block raised, unchanged; the ensure closes the connection
         ensure
           keep ? checkin(connection) : discard(connection)
         end
@@ -99,15 +101,17 @@ module ProofAge
         HTTP::Response.new(status: status, headers: headers, body: body)
       rescue HTTP::Error
         raise
-      rescue Timeout::Error => e
-        # Net::ReadTimeout, Net::WriteTimeout and (for a reconnect inside the request) Net::OpenTimeout.
-        raise HTTP::TimeoutError, "#{e.class}: #{e.message}"
-      rescue Errno::ECONNREFUSED, SocketError => e
-        # Net::HTTP reconnects by itself when it finds an idle connection closed; a refused
-        # connection or a failed DNS lookup there still proves that nothing was sent.
-        raise HTTP::ConnectError, "#{e.class}: #{e.message}"
       rescue *TRANSPORT_FAILURES => e
-        raise HTTP::Error, "#{e.class}: #{e.message}"
+        # Net::HTTP reconnects by itself when it finds an idle connection closed: a failure of that
+        # connect carries the "Failed to open TCP connection" evidence and is still never sent.
+        raise_transport_failure(e)
+      end
+
+      def raise_transport_failure(error)
+        message = "#{error.class}: #{error.message}"
+        raise HTTP::ConnectError, message if HTTP.never_sent?(error)
+        raise HTTP::TimeoutError, message if error.is_a?(Timeout::Error)
+        raise HTTP::Error, message
       end
 
       def read_capped(res, limit)
@@ -123,7 +127,7 @@ module ProofAge
         verb = request.verb.to_s.upcase
         body = request.body
         target = request_target(request.url)
-        net_request = Net::HTTPGenericRequest.new(verb, !body.nil?, true, target)
+        net_request = Net::HTTPGenericRequest.new(verb, !body.nil?, verb != "HEAD", target)
         request.headers.each { |name, value| net_request[name] = value.to_s }
         if body
           net_request.body = body
@@ -173,7 +177,9 @@ module ProofAge
 
       def open_connection(uri, proxy, key, request)
         http = if proxy
-          ::Net::HTTP.new(uri.hostname, uri.port, proxy.hostname, proxy.port, proxy.user, proxy.password)
+          # URI#find_proxy leaves the credentials of http://us%40er:p%40ss@proxy percent-encoded.
+          ::Net::HTTP.new(uri.hostname, uri.port, proxy.hostname, proxy.port, decode_userinfo(proxy.user),
+            decode_userinfo(proxy.password))
         else
           ::Net::HTTP.new(uri.hostname, uri.port, nil)
         end
@@ -185,13 +191,14 @@ module ProofAge
         begin
           http.start
         rescue *TRANSPORT_FAILURES, Net::OpenTimeout => e
-          # Only the connect phase can prove that nothing was sent.
-          message = "#{e.class}: #{e.message}"
-          raise HTTP::ConnectError, message if HTTP.never_sent?(e, https: uri.scheme == "https")
-          raise HTTP::TimeoutError, message if e.is_a?(Timeout::Error)
-          raise HTTP::Error, message
+          raise_transport_failure(e)
         end
         Connection.new(http, key, Process.pid, monotonic)
+      end
+
+      def decode_userinfo(text)
+        return nil if text.nil?
+        text.b.gsub(/%\h\h/) { |escape| [escape[1, 2].hex].pack("C") }.force_encoding(Encoding::UTF_8)
       end
 
       def checkin(connection)

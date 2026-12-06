@@ -67,27 +67,71 @@ class FaradayAdapterTest < Minitest::Test
     refute connection.seen.last.last.key?("Content-Length")
   end
 
-  def test_never_sent_is_decided_from_the_wrapped_exception_not_the_faraday_class
+  def connect_message(detail = "Connection refused") = "Failed to open TCP connection to h:1 (#{detail})"
+
+  def test_never_sent_is_decided_from_the_wrapped_exception_and_the_connect_phase_evidence
     {
-      Errno::ECONNREFUSED.new => ProofAge::HTTP::ConnectError, SocketError.new("getaddrinfo") => ProofAge::HTTP::ConnectError,
-      Errno::EHOSTUNREACH.new => ProofAge::HTTP::ConnectError, Errno::ENETUNREACH.new => ProofAge::HTTP::ConnectError,
-      Errno::ECONNRESET.new => ProofAge::HTTP::Error, Errno::EPIPE.new => ProofAge::HTTP::Error, EOFError.new => ProofAge::HTTP::Error,
-      Net::OpenTimeout.new("Failed to open TCP connection to h:1 (execution expired)") => ProofAge::HTTP::ConnectError
-    }.each do |wrapped, expected|
+      Errno::ECONNREFUSED.new.exception(connect_message) => true, SocketError.new.exception(connect_message("getaddrinfo")) => true,
+      Errno::EHOSTUNREACH.new.exception(connect_message) => true, Errno::ENETUNREACH.new.exception(connect_message) => true,
+      Net::OpenTimeout.new(connect_message("execution expired")) => true,
+      # the same classes after the connection was open, and the rest of ConnectionFailed's catch-all
+      Errno::EHOSTUNREACH.new.exception("write") => false, Errno::ENETUNREACH.new => false, Errno::ECONNREFUSED.new => false,
+      Errno::ECONNRESET.new => false, Errno::EPIPE.new => false, EOFError.new => false
+    }.each do |wrapped, never_sent|
       adapter, = adapter_with { |_req| raise Faraday::ConnectionFailed, wrapped }
       error = assert_raises(ProofAge::HTTP::Error, wrapped.class.to_s) { adapter.call(request) }
-      if expected == ProofAge::HTTP::ConnectError
-        assert_kind_of ProofAge::HTTP::ConnectError, error, wrapped.class.to_s
-      else
-        refute_kind_of ProofAge::HTTP::ConnectError, error, wrapped.class.to_s
-      end
+      assert_equal never_sent, error.is_a?(ProofAge::HTTP::ConnectError), "#{wrapped.class}: #{wrapped.message}"
     end
+  end
+
+  def test_the_connect_phase_evidence_is_also_read_from_a_timeout_error
+    adapter, = adapter_with { |_req| raise Faraday::TimeoutError, Net::OpenTimeout.new(connect_message("execution expired")) }
+    assert_raises(ProofAge::HTTP::ConnectError) { adapter.call(request) }
   end
 
   def test_a_handshake_timeout_over_https_is_a_timeout_not_a_connect_error
     adapter, = adapter_with { |_req| raise Faraday::ConnectionFailed, Net::OpenTimeout.new("Net::OpenTimeout") }
     error = assert_raises(ProofAge::HTTP::TimeoutError) { adapter.call(request(url: "https://h/v1/x")) }
     refute_kind_of ProofAge::HTTP::ConnectError, error
+  end
+
+  def test_real_faraday_maps_a_refused_port_and_an_unresolvable_host_to_connect_errors
+    port = TCPServer.new("127.0.0.1", 0).then { |s| s.addr[1].tap { s.close } }
+    adapter = ProofAge::Adapters::Faraday.new
+    error = assert_raises(ProofAge::HTTP::ConnectError) { adapter.call(request(url: "http://127.0.0.1:#{port}/v1/x")) }
+    assert_kind_of Errno::ECONNREFUSED, error.cause.wrapped_exception
+    assert_raises(ProofAge::HTTP::ConnectError) { adapter.call(request(url: "http://proofage-no-such-host.invalid/v1/x")) }
+  end
+
+  def test_real_faraday_never_resends_a_request_on_a_dropped_keep_alive_connection
+    require "support/test_server"
+    [:net_http, :net_http_persistent].each do |name|
+      require "faraday/net_http_persistent" if name == :net_http_persistent
+      served = 0
+      # The first request is answered and the connection kept; the server reads the second one and
+      # drops the connection without answering: an HTTP library with its own retry sends it again.
+      server = TestServer.new do |_r, io|
+        served += 1
+        (served == 1) ? TestServer.respond(io, 200, "first") : :close
+      end
+      adapter = ProofAge::Adapters::Faraday.new(adapter: name)
+      url = "http://127.0.0.1:#{server.port}/v1/x"
+      assert_equal "first", adapter.call(request(url: url)).body
+      assert_raises(ProofAge::HTTP::Error, name.to_s) do
+        adapter.call(request(url: url, verb: "DELETE", body: "{}".b, headers: {"Content-Type" => "application/json"}))
+      end
+      assert_equal 2, server.requests.size, "#{name}: the DELETE was sent once, never resent by the HTTP library"
+    ensure
+      server&.stop
+    end
+  end
+
+  def test_a_block_that_raises_is_not_turned_into_a_transport_error
+    adapter, = adapter_with { |req| req.options.on_data.call("chunk", 5, Struct.new(:status).new(200)) }
+    [Errno::ENOSPC.new, IOError.new("full"), Timeout::Error.new("slow")].each do |failure|
+      error = assert_raises(failure.class) { adapter.call(request) { |_chunk| raise failure } }
+      assert_same failure, error
+    end
   end
 
   def test_timeouts_and_tls_failures

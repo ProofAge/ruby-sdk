@@ -99,7 +99,7 @@ module ProofAge
       skew_resent = false
       loop do
         response = begin
-          @adapter.call(build_request(call, timestamp, streaming: true, max_body: MAX_ERROR_BYTES), &sink)
+          @adapter.call(build_request(call, timestamp, max_body: MAX_ERROR_BYTES), &sink)
         rescue HTTP::BodyTooLarge => e
           raise unexpected(call, nil, "the error answer is larger than 1 MiB"), cause: e
         rescue HTTP::TimeoutError => e
@@ -159,7 +159,7 @@ module ProofAge
       end
     end
 
-    def build_request(call, ts, streaming: false, max_body: MAX_RESPONSE_BYTES)
+    def build_request(call, ts, max_body: MAX_RESPONSE_BYTES)
       url = "#{@base_url}#{path(call)}"
       url = "#{url}?#{call.query}" unless call.query.nil? || call.query.empty?
       message = if call.multipart
