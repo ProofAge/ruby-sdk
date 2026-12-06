@@ -144,15 +144,20 @@ module ProofAge
         end
       end
 
+      # Builds the connection and its middleware app at once, under the mutex. Faraday builds the
+      # app lazily (`RackBuilder#app` is `@app ||= ...`), so threads sharing a fresh connection
+      # would race to build it; TruffleRuby 40.1 crashed with an internal error in that race.
       def build_connection
         no_retry = ->(http) { http.max_retries = 0 if http.respond_to?(:max_retries=) }
-        ::Faraday.new(proxy: @proxy, ssl: @ssl) do |faraday|
+        connection = ::Faraday.new(proxy: @proxy, ssl: @ssl) do |faraday|
           if @adapter_options.empty?
             faraday.adapter(@adapter_name, &no_retry)
           else
             faraday.adapter(@adapter_name, @adapter_options, &no_retry)
           end
         end
+        connection.app
+        connection
       end
     end
   end

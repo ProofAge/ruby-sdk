@@ -44,6 +44,13 @@ class FaradayAdapterTest < Minitest::Test
     assert_equal({"content-type" => "text/plain"}, response.headers)
   end
 
+  def test_the_middleware_app_is_built_with_the_connection_not_lazily_by_the_first_threads
+    adapter = ProofAge::Adapters::Faraday.new
+    connection = adapter.send(:connection)
+    refute_nil connection.builder.instance_variable_get(:@app),
+      "Faraday's app must exist before threads share the connection (RackBuilder#app is @app ||=)"
+  end
+
   def test_the_encoder_returns_the_query_as_given
     encoder = ProofAge::Adapters::Faraday::QueryPassThrough
     key = ProofAge::Adapters::Faraday::OPAQUE_QUERY_KEY
