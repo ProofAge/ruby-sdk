@@ -40,3 +40,11 @@ task :sync_spec do
 end
 
 task default: [:test, :standard]
+
+desc "Live check against a real TEST workspace (keys in .env; needs cloudflared). Never run in CI."
+task :live do
+  Bundler.with_unbundled_env do
+    gemfile = File.expand_path("test/live/Gemfile", __dir__)
+    sh({"BUNDLE_GEMFILE" => gemfile}, "bundle install --quiet && bundle exec ruby test/live/live_check.rb")
+  end
+end

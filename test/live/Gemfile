@@ -1,0 +1,8 @@
+# frozen_string_literal: true
+
+# Only for the live check (rake live): Puma serves ProofAge::WebhookApp behind a quick tunnel.
+source "https://rubygems.org"
+
+gem "proofage", path: "../.."
+gem "puma", "~> 6.4"
+gem "rack", "~> 3.1"

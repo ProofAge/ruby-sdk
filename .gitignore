@@ -8,3 +8,4 @@ pkg/
 .env.*
 !.env.example
 .DS_Store
+test/live/Gemfile.lock
