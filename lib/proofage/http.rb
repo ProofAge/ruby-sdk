@@ -43,14 +43,17 @@ module ProofAge
 
     # Whether +error+, raised while a connection was being made, proves that nothing was sent:
     # one of {NEVER_SENT_ERRORS}, or the TCP connect timing out. Net::HTTP raises
-    # +Net::OpenTimeout+ for the TCP connect (through +Timeout.timeout+, message "execution
-    # expired") and for the TLS handshake (its own message): over https only the first counts,
-    # because a server may have seen the handshake. A TLS failure is never "never sent".
+    # +Net::OpenTimeout+ for the TCP connect, with a message that starts "Failed to open TCP
+    # connection to host:port (...)" (the text in the parentheses differs between Ruby versions
+    # and engines), and for the TLS handshake, with the bare message "Net::OpenTimeout". Over
+    # https only the first counts, because a server may have seen the handshake. A TLS failure
+    # is never "never sent".
     #
     # @param https [Boolean] whether the connection is TLS
     def self.never_sent?(error, https:)
       return true if NEVER_SENT_ERRORS.any? { |klass| error.is_a?(klass) }
-      error.is_a?(Net::OpenTimeout) && (!https || error.message.to_s.include?("execution expired"))
+      return false unless error.is_a?(Net::OpenTimeout)
+      !https || error.message.to_s.start_with?("Failed to open TCP connection")
     end
   end
 end

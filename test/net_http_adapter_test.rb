@@ -298,6 +298,19 @@ class NetHttpAdapterTest < Minitest::Test
     refute_kind_of ProofAge::HTTP::ConnectError, error
   end
 
+  def test_a_stalled_tls_handshake_is_a_timeout_never_a_connect_error
+    s = server do |_r, _io|
+      sleep 3
+      :close
+    end
+    # The TCP connect succeeds, the server never speaks TLS: Net::HTTP raises Net::OpenTimeout
+    # from the handshake, which a server may have seen.
+    request = req("https://127.0.0.1:#{s.port}/x")
+    request.open_timeout = 0.4
+    error = assert_raises(ProofAge::HTTP::TimeoutError) { adapter.call(request) }
+    refute_kind_of ProofAge::HTTP::ConnectError, error
+  end
+
   def test_never_sent_classification
     refute ProofAge::HTTP.never_sent?(Errno::ECONNRESET.new, https: false)
     refute ProofAge::HTTP.never_sent?(Errno::EPIPE.new, https: false)
@@ -307,8 +320,14 @@ class NetHttpAdapterTest < Minitest::Test
     [Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Errno::ENETUNREACH, Errno::EADDRNOTAVAIL, SocketError].each do |klass|
       assert ProofAge::HTTP.never_sent?(klass.new, https: true), klass.to_s
     end
-    assert ProofAge::HTTP.never_sent?(Net::OpenTimeout.new("execution expired"), https: true)
+    # The messages Net::HTTP really raises for a TCP connect that times out, per Ruby version.
+    ["Failed to open TCP connection to 10.0.0.1:443 (execution expired)",
+      "Failed to open TCP connection to 10.0.0.1:443 (user specified timeout for 10.0.0.1:443)",
+      "Failed to open TCP connection to 10.0.0.1:443 (user specified timeout for 10.0.0.1 port 443)"].each do |message|
+      assert ProofAge::HTTP.never_sent?(Net::OpenTimeout.new(message), https: true), message
+    end
     assert ProofAge::HTTP.never_sent?(Net::OpenTimeout.new("anything"), https: false)
+    refute ProofAge::HTTP.never_sent?(Net::OpenTimeout.new("Net::OpenTimeout"), https: true), "a TLS handshake timeout"
     refute ProofAge::HTTP.never_sent?(Net::OpenTimeout.new("SSL/TLS handshake timed out"), https: true)
   end
 

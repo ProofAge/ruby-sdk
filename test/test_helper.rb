@@ -124,6 +124,12 @@ module TestSupport
     assert_equal expected.b, actual.b, message
   end
 
+  # Runs a block that starts child Ruby processes that need no gem: the parent's Bundler setup
+  # (RUBYOPT=-rbundler/setup) would only add noise on stderr, such as a second Bundler loading.
+  def without_bundler(&block)
+    defined?(Bundler) ? Bundler.with_unbundled_env(&block) : yield
+  end
+
   def with_env(vars)
     saved = vars.keys.to_h { |k| [k, ENV[k]] }
     vars.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }

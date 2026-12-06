@@ -42,10 +42,11 @@ class PackagingTest < Minitest::Test
   end
 
   def test_gem_build_warns_about_nothing_and_the_built_gem_has_the_same_files
-    skip "gem build is not run on JRuby here" if RUBY_ENGINE == "jruby"
     Dir.mktmpdir do |dir|
       output = File.join(dir, "proofage.gem")
-      out, status = Open3.capture2e(RbConfig.ruby, "-S", "gem", "build", "proofage.gemspec", "--output", output, chdir: ROOT)
+      out, status = without_bundler do
+        Open3.capture2e(RbConfig.ruby, "-S", "gem", "build", "proofage.gemspec", "--output", output, chdir: ROOT)
+      end
       assert status.success?, out
       refute_match(/warning/i, out)
       names = Gem::Package.new(output).spec.files.sort
@@ -76,8 +77,10 @@ class PackagingTest < Minitest::Test
   end
 
   def test_requiring_the_library_loads_neither_faraday_nor_the_faraday_adapter
-    out, status = Open3.capture2e(RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e",
-      'require "proofage"; abort("faraday loaded") if defined?(Faraday) || defined?(ProofAge::Adapters::Faraday); puts :ok')
+    out, status = without_bundler do
+      Open3.capture2e(RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e",
+        'require "proofage"; abort("faraday loaded") if defined?(Faraday) || defined?(ProofAge::Adapters::Faraday); puts :ok')
+    end
     assert status.success?, out
     assert_equal "ok", out.strip
   end
