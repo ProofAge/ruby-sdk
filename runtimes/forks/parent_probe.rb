@@ -7,9 +7,17 @@ require_relative "support"
 module ParentProbe
   module_function
 
-  def record!(path)
-    @before ||= ForkSupport.idle_connections.map(&:object_id) # the first fork is at boot, after the warm-up
-    state = ForkSupport.parent_state(@before)
-    File.open(path, "a") { |f| f.puts(JSON.generate(state)) }
+  # Starts a thread in the master that, every half second for as long as the master lives, checks
+  # its warmed connection: the same object, started, answering with its own marker, whatever
+  # children were forked, killed and reaped meanwhile. Appends one JSON line per probe.
+  def watch!(path)
+    @before ||= ForkSupport.idle_connections.map(&:object_id) # called after the warm-up, before the first fork
+    @thread ||= Thread.new do
+      loop do
+        state = ForkSupport.parent_state(@before)
+        File.open(path, "a") { |f| f.puts(JSON.generate(state)) }
+        sleep 0.5
+      end
+    end
   end
 end

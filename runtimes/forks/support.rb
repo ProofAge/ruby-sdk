@@ -23,6 +23,9 @@ module ForkSupport
   def warm!
     client.workspace.get
     client.verifications.get("0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b")
+    # The pool drops a connection idle for longer than Net::HTTP's keep-alive timeout (2 s): lengthen
+    # it, so "the same object" below means the parent's socket survived, not that it was never reused.
+    idle_connections.each { |http| http.keep_alive_timeout = 600 }
     self
   end
 

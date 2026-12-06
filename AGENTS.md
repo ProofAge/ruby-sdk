@@ -309,10 +309,12 @@ hash of timestamp and body) and apply status changes idempotently.
 mount ProofAge::WebhookApp.new { |event| ProcessProofAgeEvent.perform_later(event.to_h) } => "/webhooks/proofage"
 
 # Any framework that gives you the raw body and the headers:
-event = ProofAge::Webhook.verify!(request.raw_post, request.headers)      # => ProofAge::WebhookEvent
-event = ProofAge::Webhook.verify_request!(request)                        # Rack::Request / ActionDispatch::Request
+begin
+  event = ProofAge::Webhook.verify!(request.raw_post, request.headers)    # => ProofAge::WebhookEvent
+  # or: ProofAge::Webhook.verify_request!(request)                        # Rack::Request / ActionDispatch::Request
 rescue ProofAge::WebhookVerificationError => e
   head e.http_status                                                      # e.code says which check failed
+end
 ```
 
 - `ProofAge::Webhook.verify!(raw_body, headers, **opts)` verifies and parses; `headers` is a Rack env Hash (`HTTP_X_HMAC_SIGNATURE`), a Hash of header names in any case, or any object answering `[]` with header names (`ActionDispatch::Http::Headers`). `verify_request!(request, **opts)` reads the body from `rack.input` (at most `max_body_bytes`, default 1 MiB, refused before any hashing otherwise; an `ActionDispatch::Request` is read with `raw_post`, which reads everything). `ProofAge::Webhook.verify_signature!(raw_body:, signature:, timestamp:, auth_client:, api_key: nil, secret_key: nil, tolerance: nil, now: nil)` is the core check and returns `true` or raises. `ProofAge::Webhook.parse(raw_body)` parses without verifying. `ProofAge::Webhook.sign(raw_body, secret_key:, timestamp:)` makes a signature for tests and mock senders.

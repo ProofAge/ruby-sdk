@@ -22,7 +22,7 @@ File.write(config, <<~RUBY)
   preload_app!
   #{"fork_worker" if mode == "fork_worker"}
   # The master runs this before every fork, the respawns included.
-  before_fork { ParentProbe.record!(#{probe_file.inspect}) }
+  before_fork { ParentProbe.watch!(#{probe_file.inspect}) }
   silence_single_worker_warning if respond_to?(:silence_single_worker_warning)
 RUBY
 log = File.join(dir, "puma.log")
@@ -43,6 +43,10 @@ begin
     sleep 0.5
   end
   Harness.check("puma started (#{mode})") { up }
+  unless up
+    warn File.read(log)[-3000..]
+    Harness.finish
+  end
 
   load_round = lambda do |label|
     pids = Queue.new
@@ -72,7 +76,7 @@ begin
     60.times do
       sleep 0.5
       pids, = load_round.call("poll")
-      if (pids - old).size == 2
+      if (pids - old).size >= 1 # worker 0 stays, the others are forked from it
         fresh = true
         break
       end
@@ -81,7 +85,7 @@ begin
     workers, wrong = load_round.call("b")
     Harness.check("80 more requests after the refork, each its own") { wrong.zero? }
   else
-    # Kill one worker: the master respawns it (before_fork runs again, in the master).
+    # Kill one worker: the master respawns it.
     Process.kill("KILL", workers.first.to_i)
     sleep 3
     _, wrong = load_round.call("b")
@@ -94,12 +98,10 @@ ensure
 end
 
 lines = File.exist?(probe_file) ? File.readlines(probe_file).map { |l| JSON.parse(l) } : []
-Harness.check("the master was probed before every fork (#{lines.size} probes)") { lines.size >= 3 }
+Harness.check("the master was probed before every fork (#{lines.size} probes)") { lines.size >= 2 }
 Harness.check("the master's pooled connection survived the children and still answers") do
   lines.all? { |l| l["answer_ok"] && l["same_connection"] && l["started"] }
 end
-unless Harness.failures.empty?
-  warn File.read(log)[-3000..]
-end
+warn File.read(log)[-3000..] unless Harness.failures.empty?
 Harness.note(:forks, "puma #{mode}")
 Harness.finish

@@ -6,6 +6,7 @@ require_relative "lib/harness"
 require "proofage"
 require "proofage/adapters/faraday"
 require "net/http"
+require "faraday/net_http_persistent" if ENV["FARADAY_ADAPTER"] == "net_http_persistent"
 
 VID = "0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b"
 name = ENV.fetch("FARADAY_ADAPTER", "net_http").to_sym

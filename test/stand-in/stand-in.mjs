@@ -295,6 +295,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
+server.keepAliveTimeout = 0; // never close an idle keep-alive connection: the fork scenarios hold pooled sockets for a while
 server.listen(Number(option('--port', '0')), option('--host', '127.0.0.1'), () => {
   console.log(`listening ${server.address().port}`);
 });

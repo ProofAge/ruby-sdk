@@ -37,7 +37,10 @@ Dir.mktmpdir do |dir|
     end
     Harness.check("a signed delivery answers 200") { post.call(false) == "200" }
     Harness.check("a forged delivery answers 401") { post.call(true) == "401" }
-    Harness.check("the app ran once") { sleep 0.3 && File.read(log).scan("event 0192a3b4").size == 1 }
+    Harness.check("the app ran once") do
+      sleep(0.3)
+      File.read(log).scan("event 0192a3b4").size == 1
+    end
     Harness.note(:rack, Rack.release)
   ensure
     Process.kill("TERM", pid)

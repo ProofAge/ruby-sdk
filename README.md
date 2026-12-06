@@ -242,8 +242,8 @@ delivery. Pass `rescue_errors: true` to answer 500 yourself instead.
 ### Rails: a controller
 
 ```ruby
-class ProofageWebhooksController < ActionController::API
-  skip_forgery_protection # ActionController::Base only; an API controller has none
+class ProofageWebhooksController < ActionController::Base
+  skip_forgery_protection # an ActionController::API controller has no forgery protection and no such method
 
   def create
     event = ProofAge::Webhook.verify!(request.raw_post, request.headers) # raw_post reads the whole body
@@ -358,6 +358,7 @@ application that already routes its HTTP through Faraday 2.x:
 
 ```ruby
 require "proofage/adapters/faraday" # Faraday is never a dependency of this gem
+require "faraday/net_http_persistent" # the Faraday adapter you pick is yours to require and install
 client = ProofAge::Client.new(adapter: ProofAge::Adapters::Faraday.new(adapter: :net_http_persistent))
 ```
 

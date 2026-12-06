@@ -3,3 +3,4 @@
 eval_gemfile File.expand_path("_base.rb", __dir__)
 
 gem "puma", "~> 6.4"
+gem "rack", "~> 3.0"

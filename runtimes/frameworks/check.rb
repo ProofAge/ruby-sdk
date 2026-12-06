@@ -3,7 +3,11 @@
 require_relative "../lib/harness"
 require_relative "../lib/signed"
 require "proofage"
-require "rack/mock_request"
+begin
+  require "rack/mock_request" # Rack 3
+rescue LoadError
+  require "rack/mock" # Rack 2
+end
 
 # Posts a signed and a forged delivery to a Rack app (a framework's full stack) and checks 200 / 401.
 def check_endpoint(label, app, path, events = nil)

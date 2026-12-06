@@ -45,7 +45,7 @@ closed_port = TCPServer.new("127.0.0.1", 0).then { |s| s.addr[1].tap { s.close }
     c.verifications.submit(VID)
     false
   rescue ProofAge::TransportError => e
-    adapter.calls == 3 && adapter.errors.all?(ProofAge::HTTP::ConnectError) && !e.is_a?(ProofAge::TimeoutError)
+    adapter.calls == 3 && adapter.errors.all? { |klass| klass == ProofAge::HTTP::ConnectError } && !e.is_a?(ProofAge::TimeoutError)
   end
 end
 

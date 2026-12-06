@@ -77,6 +77,12 @@ wanted() { # wanted <target>: true when no targets were named, or this one start
   return 1
 }
 SELECTED=(${@+"$@"})
+wanted_group() { # wanted_group <prefix>: true when a selected name is the prefix, or starts with it
+  [[ ${#SELECTED[@]} -eq 0 ]] && return 0
+  local t
+  for t in ${SELECTED[@]+"${SELECTED[@]}"}; do [[ "$t" == "$1"* || "$1" == "$t"* ]] && return 0; done
+  return 1
+}
 
 # --- stand-in, gem, helpers ----------------------------------------------------------------------
 
@@ -184,6 +190,7 @@ BUNDLED_IMAGE=ruby:3.4
 bundled_run() {
   local label="$1" gemfile="$2" script="$3" target="$4"
   shift 4
+  docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null 2>&1
   docker run --rm --platform "$PLATFORM" --network "$NET" "${docker_base[@]}" -v "$(bundle_volume "$BUNDLED_IMAGE"):/bundle" \
     "${docker_env[@]}" -e "PROOFAGE_BASE_URL=$STANDIN_DOCKER" -e "SCENARIO_TARGET=$target" \
     -e "BUNDLE_GEMFILE=/tmp/rtw/gemfiles/$gemfile.gemfile" -e BUNDLE_PATH=/bundle -e PROOFAGE_GEM_DIR=/rt/unpacked/proofage \
@@ -326,7 +333,7 @@ fi
 
 # --- forks over TLS ----------------------------------------------------------------------------------
 
-if wanted forks; then
+if wanted_group forks; then
   ensure_tls && ensure_redis
   tls_env=(-e "PROOFAGE_BASE_URL=$TLS_DOCKER" -e SSL_CERT_FILE=/rt/tls/ca.pem)
   wanted forks-raw && { echo "== raw Process.fork loop over TLS"; bundled_run "forks: raw Process.fork loop" puma forks/raw_fork.rb forks-raw "${tls_env[@]}"; }
@@ -358,11 +365,11 @@ fi
 
 # --- frameworks ----------------------------------------------------------------------------------------
 
-if wanted frameworks; then
+if wanted_group frameworks; then
   for spec in rails71:frameworks/rails.rb rails72:frameworks/rails.rb rails80:frameworks/rails.rb rails81:frameworks/rails.rb \
     sinatra3:frameworks/sinatra.rb sinatra4:frameworks/sinatra.rb hanami:frameworks/hanami.rb rackup2:frameworks/rackup.rb rackup3:frameworks/rackup.rb; do
     gemfile="${spec%%:*}" script="${spec#*:}"
-    wanted "frameworks" || continue
+    wanted "frameworks-$gemfile" || continue
     echo "== framework recipes: $gemfile"
     bundled_run "frameworks: $gemfile" "$gemfile" "$script" "frameworks-$gemfile"
   done

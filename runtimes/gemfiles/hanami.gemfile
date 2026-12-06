@@ -2,6 +2,5 @@
 
 eval_gemfile File.expand_path("_base.rb", __dir__)
 
-gem "hanami-controller", "~> 2.2"
-gem "hanami-router", "~> 2.2"
-gem "rack", "~> 3.0"
+gem "hanami-controller", "~> 2.2.0"
+gem "hanami-router", "~> 2.2.0"

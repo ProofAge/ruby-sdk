@@ -66,5 +66,15 @@ jobs:
       - name: the spec and the contract are bundled
         run: test -s openapi.json && test -s AGENTS.md
 
-  # The runtime harness (runtimes/run.sh: Alpine, Lambda, forks, frameworks, faraday) is added
-  # with the harness itself; the rest of its targets run locally before a release.
+  # The runtime harness (runtimes/run.sh): the Docker targets that need no emulation. host, MRI,
+  # amd64 (emulated), JRuby, TruffleRuby, proxy, tls, threads, errors and fibers run locally before a
+  # release (the test job already covers MRI, JRuby and TruffleRuby).
+  runtimes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - run: SUITE=0 runtimes/run.sh alpine lambda forks frameworks faraday

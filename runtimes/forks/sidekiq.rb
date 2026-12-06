@@ -24,10 +24,10 @@ else
   require "net/http"
   server_env = {"SIDEKIQ_ROLE" => "server"}
   log = File.join(Dir.mktmpdir, "sidekiq.log")
-  pid = spawn(server_env, "bundle", "exec", "sidekiq", "-r", __FILE__, "-c", "5", "-q", "default", out: log, err: log)
+  pid = spawn(server_env, "bundle", "exec", "sidekiq", "-r", File.expand_path(__FILE__), "-c", "5", "-q", "default", "-v", out: log, err: log)
   markers = Array.new(30) { unique_marker("sq") }
   begin
-    Sidekiq::Client.push_bulk("class" => "EchoWorker", "args" => markers.map { |m| [m] })
+    Sidekiq::Client.push_bulk("class" => "EchoWorker", "args" => markers.zip)
     results = {}
     120.times do
       markers.each { |m| results[m] ||= Sidekiq.redis { |r| r.get("echo:#{m}") } }
@@ -39,7 +39,7 @@ else
     Process.kill("TERM", pid)
     Process.wait(pid)
   end
-  warn File.read(log)[-3000..] unless Harness.failures.empty?
+  warn File.read(log)[-6000..] unless Harness.failures.empty?
   Harness.note(:forks, "sidekiq")
   Harness.finish
 end
