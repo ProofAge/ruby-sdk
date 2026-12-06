@@ -130,12 +130,19 @@ module TestSupport
     defined?(Bundler) ? Bundler.with_unbundled_env(&block) : yield
   end
 
+  # Deletions run before assignments: on Windows environment names are case-insensitive, so
+  # {"http_proxy" => url, "HTTP_PROXY" => nil} would otherwise delete the value just set.
   def with_env(vars)
     saved = vars.keys.to_h { |k| [k, ENV[k]] }
-    vars.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
+    apply_env(vars)
     yield
   ensure
-    saved.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
+    apply_env(saved) if saved
+  end
+
+  def apply_env(vars)
+    vars.each { |k, v| ENV.delete(k) if v.nil? }
+    vars.each { |k, v| ENV[k] = v unless v.nil? }
   end
 end
 

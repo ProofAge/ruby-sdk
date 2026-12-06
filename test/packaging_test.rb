@@ -86,6 +86,7 @@ class PackagingTest < Minitest::Test
   end
 
   def test_the_release_script_agrees_with_a_matching_unpublished_version
+    skip "scripts/check-release.sh is bash; it runs in the Linux release job and on maintainers' machines" if Gem.win_platform?
     server = TCPServer.new("127.0.0.1", 0)
     thread = Thread.new do
       loop do
