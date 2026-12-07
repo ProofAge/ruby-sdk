@@ -37,3 +37,8 @@ jobs:
       - name: nothing above changed a tracked file (rake release refuses a dirty tree)
         run: git diff --exit-code && test -z "$(git status --porcelain)"
       - uses: rubygems/release-gem@v1
+        with:
+          # The immutable ID of the rubygems.org account "proofage" that owns the gem. A pending
+          # trusted publisher rejects the first push unless it names the owning account; later
+          # pushes go through the gem's own trusted publisher.
+          owner: "257645"
