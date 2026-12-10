@@ -235,7 +235,8 @@ module ProofAge
     field :expiry_date
   end
 
-  # The +document+ block of +verifications.document+ and of webhooks.
+  # The +document+ block of +verifications.document+ and of webhooks. The +document:+ Hash of
+  # +verifications.set_test_outcome+ uses the same names, with those of +fields+ at the top level.
   class DocumentInfo < Model
     # A DocumentType value.
     field :type

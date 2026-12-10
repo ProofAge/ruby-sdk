@@ -171,6 +171,17 @@ class ResourcesTest < Minitest::Test
     assert_raises(ArgumentError) { c.verifications.set_test_outcome(VID) }
   end
 
+  def test_set_test_outcome_sends_document_only_when_given
+    c = client_with(response(200, verification_json("status" => "approved")),
+      response(200, verification_json("status" => "approved")))
+    c.verifications.set_test_outcome(VID, status: "approved",
+      document: {type: ProofAge::DocumentType::PASSPORT, first_name: "Erika", date_of_birth: "2010-01-31"})
+    assert_equal({"status" => "approved",
+                  "document" => {"type" => "passport", "first_name" => "Erika", "date_of_birth" => "2010-01-31"}}, body_json)
+    c.verifications.set_test_outcome(VID, status: "approved")
+    assert_equal({"status" => "approved"}, body_json)
+  end
+
   def test_webhook_subscriptions
     sub = {"id" => "whs_1", "url" => "https://e.com/h", "statuses" => %w[approved], "include_document_data" => true, "created_at" => "2026-12-06T10:00:00+00:00"}
     c = client_with(response(201, sub), response(200, {"data" => [sub.merge("statuses" => nil)]}))

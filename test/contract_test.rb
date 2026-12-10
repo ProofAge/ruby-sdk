@@ -226,6 +226,11 @@ class ContractTest < Minitest::Test
     assert_equal ProofAge::ErasureReasonCode::ALL.sort, enum_values(resolve(erase)["properties"]["reason_code"])
     outcome = spec.dig("paths", "/verifications/{verification}/test-outcome", "post", "requestBody", "content", "application/json", "schema")
     assert_equal ProofAge::TestOutcome::ALL.sort, enum_values(resolve(outcome)["properties"]["status"])
+    test_document = resolve(outcome)["properties"]["document"]
+    assert_equal ProofAge::DocumentType::ALL.sort, test_document.dig("properties", "type", "enum").compact.sort
+    assert_equal ProofAge::DocumentGender::ALL.sort, test_document.dig("properties", "gender", "enum").compact.sort
+    names = ProofAge::DocumentInfo.fields.keys - [:fields] + ProofAge::DocumentFields.fields.keys
+    assert_equal names.map(&:to_s).sort, schema_properties(test_document)
     upload = resolve(spec.dig("paths", "/verifications/{verification}/media", "post", "requestBody", "content", "multipart/form-data", "schema"))
     assert_equal ProofAge::MediaType::ALL.sort, enum_values(upload["properties"]["type"])
     assert_equal ProofAge::DocumentSide::ALL.sort, enum_values(upload["properties"]["side"])

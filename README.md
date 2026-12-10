@@ -176,6 +176,17 @@ ProofAge::Error < StandardError
 status and code, and never a key. A bad argument to a method call (an empty ID, a `file:` that is not an IO or bytes) is
 an `ArgumentError`.
 
+## Test outcomes
+
+In a test workspace, decide a verification without a person going through it. The decision webhooks are sent as usual.
+`document:` is optional and picks the document values to carry; the keys you leave out are made up by the API
+([all keys](AGENTS.md)).
+
+```ruby
+client.verifications.set_test_outcome(created.id, status: ProofAge::TestOutcome::APPROVED,
+  document: {first_name: "Erika", date_of_birth: "2010-01-31"})
+```
+
 ## Uploading and downloading media
 
 **A String is bytes, never a path.** `file:` takes an IO (anything with `read`: `File`, `StringIO`, `Tempfile`,

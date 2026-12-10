@@ -248,6 +248,11 @@ module ProofAge
       # outcome can be tested end to end. Test workspaces only. The decision webhooks are sent
       # as for a real decision.
       #
+      # Nobody reads a document in a test workspace, so in a document check +approved+,
+      # +declined+ and +resubmission_requested+ fill it with made-up values, which {#document}
+      # and the webhooks then carry. +review+ leaves it empty. Pass +document:+ to choose values
+      # yourself; the keys you leave out stay made up.
+      #
       # A live workspace raises a {PermissionDeniedError} with code +TEST_WORKSPACE_ONLY+; a
       # verification already in a final status, a {ValidationError} with code +INVALID_STATUS+.
       # It is never retried on a 5xx: the outcome may already be set.
@@ -255,10 +260,19 @@ module ProofAge
       # @param status [String] a {TestOutcome} value
       # @param reason [String, nil] a note kept with a +resubmission_requested+ outcome in the
       #   verification's history (at most 1000 characters). It is not the decision reason code.
+      # @param document [Hash, nil] document values to carry, as one flat Hash (there is no
+      #   +fields+ level, unlike in the {#document} answer). All keys are optional Strings:
+      #   +type+ (a {DocumentType} value), +issuing_country+ and +nationality+ (ISO 3166-1
+      #   alpha-2), +issuing_subdivision+ (a bare code such as +FL+), +first_name+,
+      #   +middle_name+, +last_name+, +date_of_birth+, +issue_date+ and +expiry_date+
+      #   (YYYY-MM-DD), +gender+ (a {DocumentGender} value), +place_of_birth+, +address+ and
+      #   +document_number+. An age workspace takes only +type+, +issuing_country+,
+      #   +issuing_subdivision+, +first_name+, +last_name+, +date_of_birth+ and
+      #   +document_number+. Not allowed with +review+, or in a check that reads no document.
       # @return [Verification]
-      def set_test_outcome(id, status:, reason: nil)
+      def set_test_outcome(id, status:, reason: nil, document: nil)
         call = @transport.json_call("POST", "verifications/#{verification_id(id)}/test-outcome",
-          body: {status: status, reason: reason})
+          body: {status: status, reason: reason, document: document})
         Verification.new(@transport.run(call))
       end
 
