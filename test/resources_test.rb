@@ -446,4 +446,33 @@ class ResourcesTest < Minitest::Test
     assert_equal %w[a], seen
     assert_equal 2, @adapter.requests.size
   end
+
+  def test_each_stops_with_an_error_on_a_cursor_it_has_already_seen
+    c = client_with(page_answer(%w[a], "c2"), page_answer(%w[b], "c3"), page_answer(%w[c], "c2"), page_answer(%w[never], nil))
+    seen = []
+    error = assert_raises(ProofAge::Error) { c.verifications.each { |v| seen << v.id } }
+    assert_includes error.message, "c2"
+    assert_equal %w[a b c], seen
+    assert_equal 3, @adapter.requests.size
+  end
+
+  def test_each_stops_when_the_api_returns_the_starting_cursor
+    c = client_with(page_answer(%w[a], "start"), page_answer(%w[never], nil))
+    assert_raises(ProofAge::Error) { c.verifications.each(cursor: "start").to_a }
+    assert_equal 1, @adapter.requests.size
+  end
+
+  def test_each_ends_on_an_empty_next_cursor
+    c = client_with(page_answer(%w[a], ""), page_answer(%w[never], nil))
+    assert_equal %w[a], c.verifications.each.map(&:id)
+    assert_equal 1, @adapter.requests.size
+  end
+
+  def test_each_enumerator_starts_from_page_one_every_time
+    c = client_with(page_answer(%w[a], "c2"), page_answer(%w[b], nil), page_answer(%w[a], "c2"), page_answer(%w[b], nil))
+    enumerator = c.verifications.each
+    assert_equal %w[a b], enumerator.map(&:id)
+    assert_equal %w[a b], enumerator.map(&:id)
+    refute_includes @adapter.requests[2].url, "cursor="
+  end
 end

@@ -62,9 +62,12 @@ module ProofAge
         VerificationList.new(@transport.run(@transport.json_call("GET", "verifications", query: query)))
       end
 
-      # Walks every verification the filters match, following +next_cursor+ until it is nil. A
-      # page is fetched only when the previous one is used up, and an API error is raised from
-      # the iteration. Takes the keywords of {#list}; +limit+ is the page size, not a total.
+      # Walks every verification the filters match, following +next_cursor+ until it is nil (or
+      # empty). A page is fetched only when the previous one is used up, and an API error is
+      # raised from the iteration. A +next_cursor+ the walk has already seen, the starting
+      # +cursor+ included, raises a {Error} instead of looping for ever. Every iteration of the
+      # returned Enumerator starts again from the first page (or from +cursor+). Takes the
+      # keywords of {#list}; +limit+ is the page size, not a total.
       #
       #   client.verifications.each(status: "approved") { |verification| ... }
       #   client.verifications.each.first(3)        # an Enumerator without a block
@@ -74,11 +77,14 @@ module ProofAge
       def each(status: nil, external_id: nil, limit: nil, cursor: nil)
         return enum_for(:each, status: status, external_id: external_id, limit: limit, cursor: cursor) unless block_given?
 
+        seen = cursor.nil? ? [] : [cursor]
         loop do
           page = list(status: status, external_id: external_id, limit: limit, cursor: cursor)
           page.data.to_a.each { |verification| yield verification }
           cursor = page.next_cursor
-          break if cursor.nil?
+          break if cursor.nil? || cursor.to_s.empty?
+          raise Error, "proofage: the API returned the next_cursor #{cursor.inspect} a second time; stopping the walk" if seen.include?(cursor)
+          seen << cursor
         end
         nil
       end
