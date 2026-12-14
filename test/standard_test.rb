@@ -44,15 +44,10 @@ class StandardTest < Minitest::Test
     "path.segment" => :run_path_segment,
     "pagination.iterate" => :run_pagination_iterate
   }
-  # Kinds whose runner a later task writes (removed in the last task).
-  PENDING = [].freeze
-
   def run_case(file, kase)
     kind = kase["kind"]
     if RUNNERS.key?(kind)
       send(RUNNERS.fetch(kind), file, kase)
-    elsif PENDING.include?(kind)
-      skip "runner pending: #{kind}"
     else
       flunk "unknown fixture kind #{kind.inspect} (case #{kase["name"].inspect})"
     end
@@ -101,10 +96,28 @@ class StandardTest < Minitest::Test
     self.class.all_cases.each { |_, _, kase| assert_includes listed, kase["kind"], kase["name"] }
   end
 
-  def test_every_kind_has_a_runner_or_is_pending
+  # No kind is a named skip: the dispatch table is exactly the manifest's kinds.
+  def test_the_dispatch_table_is_the_manifest_kinds
     kinds = MANIFEST["files"].values.flat_map { |entry| entry["kinds"] || [] }.uniq.sort
-    assert_equal kinds, (RUNNERS.keys | PENDING).sort
-    assert_empty RUNNERS.keys & PENDING
+    assert_equal kinds, RUNNERS.keys.sort
+  end
+
+  def test_agents_md_contains_the_shared_paragraphs
+    agents = File.binread(File.expand_path("../AGENTS.md", __dir__))
+    Dir.glob(File.join(STANDARD, "shared", "*.md")).each do |path|
+      text = File.binread(path).sub(/\n\z/, "")
+      assert_includes agents, text, "AGENTS.md carries #{File.basename(path)} verbatim"
+    end
+  end
+
+  def test_the_standard_version_is_declared
+    sentence = "Implements ProofAge SDK standard v#{MANIFEST["standard"]}"
+    link = "https://github.com/ProofAge/sdk-standard/tree/v#{MANIFEST["standard"]}"
+    %w[README.md AGENTS.md].each do |name|
+      text = File.read(File.expand_path("../#{name}", __dir__))
+      assert_includes text, sentence, name
+      assert_includes text, link, name
+    end
   end
 
   def test_an_unknown_kind_fails

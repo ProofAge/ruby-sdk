@@ -1,5 +1,7 @@
 # ProofAge Ruby SDK — identity and age verification for Ruby
 
+Implements ProofAge SDK standard v1 (https://github.com/ProofAge/sdk-standard/tree/v1).
+
 **Platform:** https://proofage.net | **Docs:** https://docs.proofage.net | **Gem:** https://rubygems.org/gems/proofage
 
 A Ruby client for the [ProofAge](https://proofage.net) API with **HMAC request signing**, **webhook signature
@@ -94,6 +96,7 @@ Every keyword falls back to its environment variable, then to the default.
 | `timeout:` | `PROOFAGE_TIMEOUT` | `30` | Seconds. **The environment value is in seconds too.** It bounds each socket wait, see below |
 | `retry_attempts:` | `PROOFAGE_RETRY_ATTEMPTS` | `3` | `1` means no retries |
 | `retry_delay:` | `PROOFAGE_RETRY_DELAY` | `1.0` | Linear backoff (delay × attempt). The keyword is in **seconds**, the environment value in **milliseconds**; `0` means no delay |
+| `retry_after_cap:` | `PROOFAGE_RETRY_AFTER_CAP` | `60` | Seconds: the longest `Retry-After` a call waits for (see below); `0` never waits |
 | `adapter:` | | owned Net::HTTP adapter | See "Adapters" |
 | `sdk_tokens:` | | `[]` | `"name/version"` tokens of a package that wraps this SDK, sent in `X-ProofAge-Sdk` |
 | `user_agent:` | | `ProofAge-Ruby/<version> (Ruby <ver>; <engine>)` | Printable ASCII |
@@ -135,8 +138,10 @@ The SDK retries only where a repeat cannot duplicate work on the server:
   yourself (after a crash, from a queue) create at most one resource.
 - Net::HTTP silently resends an idempotent-looking request (a `DELETE` included) once on a dropped keep-alive
   connection. The SDK turns that off, so it alone decides what is sent twice.
-- A `429` waits for `Retry-After` (seconds or an HTTP date) when it is at most 60 s, else for `retry_delay × attempt`.
-  `REAUTH_RATE_LIMITED` clears over 24 hours and is raised at once.
+- A `429` waits for `Retry-After` (seconds or an HTTP date) when it is at most `retry_after_cap:` (60 s by default; also
+  `PROOFAGE_RETRY_AFTER_CAP`), else it is raised at once with `retry_after` set. A `429` without `Retry-After` waits
+  `retry_delay × attempt`. `REAUTH_RATE_LIMITED` clears over 24 hours and is raised at once with no wait. In a request
+  or a job with a short timeout, lower the cap (`0` never waits) or rescue `RateLimitError` and use `retry_after`.
 - If your server's clock is more than 5 minutes off, the API answers `401 TIMESTAMP_OUT_OF_RANGE`; the SDK learns the
   offset from the `Date` header, uses it from then on and resends once.
 - A byte-identical request signed in the same second as another is refused as `REPLAYED_REQUEST`; the SDK signs it again
@@ -165,7 +170,8 @@ ProofAge::Error < StandardError
 │   └── TimeoutError
 ├── APIError                    an error status: status, code, api_message, error_data, validation_errors,
 │   │                           retry_after, http_method, path, response_body
-│   ├── AuthenticationError (401)  PaymentRequiredError (402)  PermissionDeniedError (403)
+│   ├── BadRequestError (400)  AuthenticationError (401)  PaymentRequiredError (402)
+│   ├── PermissionDeniedError (403)
 │   ├── NotFoundError (404)  ConflictError (409)  ValidationError (422)  RateLimitError (429)
 │   ├── ServerError (5xx)
 │   └── UnexpectedResponseError   a 2xx that is not JSON (base_url most likely points at a website), or a redirect
@@ -175,6 +181,21 @@ ProofAge::Error < StandardError
 `code` is how you branch on a reason (`FACE_NOT_FOUND`, `TEST_WORKSPACE_ONLY`); `message` includes the method, path,
 status and code, and never a key. A bad argument to a method call (an empty ID, a `file:` that is not an IO or bytes) is
 an `ArgumentError`.
+
+## Reasons and statuses
+
+`ProofAge::VerificationStatus` and `ProofAge::Reason` are generated from the API spec (`x-proofage`). A `Reason` constant
+exists for every published reason code, and `verification.reason_info` (also on a webhook event) gives its outcome and
+scope. `reason` itself is always the String received: a retired code, a code added later or no reason at all gives
+`reason_info` nil and never raises. `final?`, `approved?` and `needs_resubmission?` are on `VerificationStatus`,
+`Verification` and `WebhookEvent`. The `list` filter and the webhook subscription pass any status String through; the
+API decides.
+
+```ruby
+verification = client.verifications.get(id)
+verification.reason_info&.scope   # => "document", or nil for a code this SDK does not know
+client.verifications.each(status: "approved") { |v| puts v.id }   # every page; without a block, an Enumerator
+```
 
 ## Test outcomes
 
@@ -220,10 +241,13 @@ and the tolerance from `PROOFAGE_WEBHOOK_TOLERANCE` (seconds, default 300) unles
 Integer, a Float or anything with `to_f` that is not a String, such as `10.minutes`; `0`, a negative number, `NaN`,
 infinity or `"300"` raises `ArgumentError` when the receiver is built: nothing switches the time check off.
 
-**De-duplicate on `event.delivery_id`, which stays the same on every automatic retry** (a manual resend gets a new one).
-ProofAge retries a delivery your endpoint refused, and it signs every retry again with a new timestamp, so the signature
-is not a de-duplication key. The delivery ID is not covered by the signature, so also apply status changes idempotently.
-Dispatch on `event.event` first: `data.updated` is a document correction, not a decision (`event.data_updated?`).
+ProofAge retries a delivery your endpoint did not accept, and signs every retry again with a new timestamp, so a retry
+carries a different signature. The delivery ID stays the same across automatic retries (a manual resend gets a new one):
+de-duplicate ProofAge's retries on `event.delivery_id`. It is not covered by the signature, so it is no defence against a
+replay. Inside the timestamp window a captured request still verifies: apply status changes idempotently, and remember
+the signatures you accepted for the length of the window if you want the gap closed completely.
+Dispatch on `event.event` first: `data.updated` is a document correction, not a decision (`event.data_updated?`). A body
+without `event` reads as `status.updated`, so `event.event` is never nil (`event["event"]` shows what was received).
 A body that was re-encoded in transit is also accepted when its canonical JSON form matches the signature; that
 fallback is skipped for bodies over 128 KiB, which are checked against their raw bytes only.
 
@@ -325,11 +349,13 @@ run ProofAge::WebhookApp.new { |event, _env| puts "#{event.verification_id}: #{e
 ### Testing your receiver
 
 ```ruby
-timestamp = Time.now.to_i
-signature = ProofAge::Webhook.sign(body, secret_key: secret_key, timestamp: timestamp)
-post "/webhooks/proofage", params: body, headers: {
-  "X-HMAC-Signature" => signature, "X-Timestamp" => timestamp.to_s, "X-Auth-Client" => api_key
-}
+require "proofage/testing"
+
+hook = ProofAge::Testing.signed_webhook(
+  {"verification_id" => "v-1", "event" => "status.updated", "status" => "approved"},
+  api_key: api_key, secret_key: secret_key
+)
+post "/webhooks/proofage", params: hook.body, headers: hook.headers
 ```
 
 ## Anything the SDK does not model yet
@@ -395,20 +421,23 @@ bundled [`openapi.json`](openapi.json) by `test/contract_test.rb`.
 bundle install
 bundle exec rake test                 # the suite; the stand-in API needs Node
 bundle exec standardrb                # the linter (standardrb --fix to fix)
-bundle exec rake sync_spec            # refresh openapi.json from docs.proofage.net
-PROOFAGE_OPENAPI_SRC=../proofage-docs/openapi.json bundle exec rake sync_spec  # from a local file
+bundle exec rake sync_spec            # refresh openapi.json from docs.proofage.net and vendor the SDK standard
+PROOFAGE_OPENAPI_SRC=../proofage-docs/openapi.json PROOFAGE_STANDARD_SRC=../proofage-sdk-standard bundle exec rake sync_spec  # from local files
+bundle exec rake generate_facts       # regenerate lib/proofage/facts.rb from the spec's x-proofage
+bundle exec rake drift                # compare the bundled spec and standard with the live ones
 gem build proofage.gemspec
 ```
 
 The tests run every request through an independent stand-in API (`test/stand-in/stand-in.mjs`, a second implementation of
 the canonical request in Node) that rebuilds the canonical string from the raw request target, through the default
-adapter and through Faraday, and through the golden HMAC vectors in `test/fixtures/hmac-vectors.json`, which every
-ProofAge SDK and the API itself share.
+adapter and through Faraday, and through the conformance fixtures of ProofAge SDK standard v1 under `test/sdk-standard/` (the golden HMAC vectors
+among them), which every ProofAge SDK shares.
 
 ### Release notes for maintainers
 
 1. Make the API change with its contract: `bundle exec rake sync_spec`, then update `test/contract_test.rb`,
-   `lib/proofage/types.rb` and `AGENTS.md` until `bundle exec rake test` passes.
+   `lib/proofage/types.rb` and `AGENTS.md` until `bundle exec rake test` passes. Run `bundle exec rake generate_facts` after a
+   spec sync: the reason and status types in `lib/proofage/facts.rb` come from its `x-proofage`.
 2. Set `ProofAge::VERSION` in `lib/proofage/version.rb` and put the release date on the newest `## [x.y.z]` heading of
    `CHANGELOG.md`. Take the next version from the registry, never from `git tag`.
 3. `scripts/check-release.sh vX.Y.Z` refuses a tag that differs from `VERSION` or the CHANGELOG, or that rubygems.org

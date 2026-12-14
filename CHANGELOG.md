@@ -4,6 +4,28 @@ All notable changes to the ProofAge Ruby SDK are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/) (the SDK stays on `0.x` until its surface is settled).
 
+## Unreleased
+
+### Added
+
+- `ProofAge::Reason`: every published reason code with its outcome and scope, generated from the API spec;
+  `Reason.lookup` and `reason_info` on `Verification` and `WebhookEvent`.
+- `final?`, `approved?` and `needs_resubmission?` on `Verification`, `WebhookEvent` and `VerificationStatus`;
+  `VerificationStatus::FINAL`, `FILTERABLE` and `SUBSCRIBABLE`.
+- `verifications.each`: a block or an `Enumerator` over every page.
+- `ProofAge::Testing.signed_webhook` (`require "proofage/testing"`): a signed webhook for tests.
+- `retry_after_cap:` (and `PROOFAGE_RETRY_AFTER_CAP`) sets the longest `Retry-After` a call waits for (60 s as before).
+- `BadRequestError` (400), a subclass of `APIError`.
+
+### Changed
+
+- `WebhookEvent#event` is `"status.updated"` when the body has no `event` (or a null one); it is no longer nil.
+  `event["event"]` still shows what was received.
+- A 429 without `Retry-After` is retried with the backoff whatever its error code; only `REAUTH_RATE_LIMITED` is
+  raised at once, now with `retry_after` nil.
+- The golden vectors moved to `test/sdk-standard/fixtures/hmac-vectors.json`; the bundled `openapi.json` is refreshed;
+  the SDK implements ProofAge SDK standard v1.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

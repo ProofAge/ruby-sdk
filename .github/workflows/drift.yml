@@ -1,0 +1,23 @@
+name: drift
+
+on:
+  schedule:
+    - cron: "29 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: spec and standard are current
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      # Compares openapi.json with docs.proofage.net and the vendored manifest with the highest
+      # v<N> tag of ProofAge/sdk-standard; skips the standard while no tag exists.
+      - run: ruby scripts/sync.rb --check

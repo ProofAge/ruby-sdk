@@ -58,15 +58,17 @@ module ProofAge
     field :manual_moderation
 
     # The X-ProofAge-Webhook-Delivery-Id header, not part of the body. It stays the same on
-    # every automatic retry of one delivery (a manual resend gets a new one), so de-duplicate on
-    # it. It is **not** covered by the signature, so also apply status changes idempotently.
+    # every automatic retry of one delivery (a manual resend gets a new one): de-duplicate
+    # ProofAge's retries on it. It is not covered by the signature, so it is no defence against
+    # a replay; also apply status changes idempotently.
     # @return [String, nil]
     attr_reader :delivery_id
     # The body as received (binary).
     # @return [String, nil]
     attr_reader :raw_body
-    # The verified X-HMAC-Signature. Not a de-duplication key: ProofAge signs every automatic
-    # retry again with a new timestamp, so a retry carries a different signature.
+    # The verified X-HMAC-Signature. ProofAge signs every automatic retry again with a new
+    # timestamp, so it is not a key for ProofAge's retries (the delivery ID is); it is the key
+    # for refusing a replay inside the timestamp window.
     # @return [String, nil]
     attr_reader :signature
 
