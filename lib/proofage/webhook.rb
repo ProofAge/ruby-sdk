@@ -14,6 +14,8 @@ module ProofAge
   # reader got wrong: +status+ is the current one and a correction never changes it, +document+
   # holds the corrected values and +changed_fields+ names what changed. It is not a decision.
   class WebhookEvent < Model
+    include StatusReading
+
     field :verification_id
     # "status.updated" or "data.updated"; nil on a body sent before the field existed, which
     # means status.updated. An event added later arrives as a plain String.

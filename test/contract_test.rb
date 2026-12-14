@@ -238,11 +238,10 @@ class ContractTest < Minitest::Test
   end
 
   def test_subscription_and_list_statuses_are_known_statuses
-    all = ProofAge::VerificationStatus::ALL
     schema = spec.dig("paths", "/webhook-subscriptions", "post", "requestBody", "content", "application/json", "schema")
-    enum_values(resolve(schema)["properties"]["statuses"]).each { |status| assert_includes all, status }
+    assert_equal ProofAge::VerificationStatus::SUBSCRIBABLE.sort, enum_values(resolve(schema)["properties"]["statuses"])
     description = spec.dig("paths", "/verifications", "get", "parameters").find { |p| p["name"] == "status" }["description"].to_s
-    (all - ["documents_required"]).each do |status|
+    ProofAge::VerificationStatus::FILTERABLE.each do |status|
       assert_includes description, "`#{status}`", "the status filter's description does not name #{status}"
     end
   end

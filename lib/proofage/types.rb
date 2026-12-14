@@ -3,24 +3,33 @@
 module ProofAge
   # Enums are open: modules of String constants with an +ALL+ list. A value the SDK does not
   # know yet arrives as is, so compare with the constants and always handle the default case.
+  # {VerificationStatus} and {Reason} are generated (see facts.rb).
 
-  # The status of a verification.
-  module VerificationStatus
-    CREATED = "created"
-    STARTED = "started"
-    SUBMITTED = "submitted"
-    RESUBMISSION_REQUESTED = "resubmission_requested"
-    APPROVED = "approved"
-    DECLINED = "declined"
-    ABANDONED = "abandoned"
-    EXPIRED = "expired"
-    REVIEW = "review"
-    # Comes from the latest attempt's state, not from the verification: a verification waiting
-    # for a document is stored as +started+ and listed as +documents_required+. It is not a
-    # status that +verifications.list(status:)+ filters on.
-    DOCUMENTS_REQUIRED = "documents_required"
-    ALL = [CREATED, STARTED, SUBMITTED, RESUBMISSION_REQUESTED, APPROVED, DECLINED, ABANDONED, EXPIRED, REVIEW,
-      DOCUMENTS_REQUIRED].freeze
+  # Status helpers and the reason lookup, shared by {Verification} and {WebhookEvent}. Each is
+  # false or nil for a value this SDK version does not know, and for none.
+  #
+  # @api private
+  module StatusReading
+    # Whether the status is final (+approved+, +declined+, +abandoned+, +expired+).
+    def final?
+      VerificationStatus.final?(status)
+    end
+
+    def approved?
+      VerificationStatus.approved?(status)
+    end
+
+    def needs_resubmission?
+      VerificationStatus.needs_resubmission?(status)
+    end
+
+    # What the API says about {#reason} (its outcome and scope), or nil when the reason is absent
+    # or a code this SDK version does not know. {#reason} itself is always the String received.
+    #
+    # @return [Reason::Info, nil]
+    def reason_info
+      Reason.lookup(reason)
+    end
   end
 
   # The kind of image an upload carries.
@@ -175,6 +184,8 @@ module ProofAge
 
   # The answer of +verifications.get+ (GET /v1/verifications/{id}).
   class Verification < Model
+    include StatusReading
+
     field :id
     field :external_id
     # What you sent as +external_metadata+, passed through raw: usually a Hash, but the API
@@ -183,7 +194,8 @@ module ProofAge
     field :redirect_url
     # A VerificationStatus value.
     field :status
-    # A reason code, only on resubmission_requested and declined.
+    # A reason code, only on resubmission_requested and declined; the String received, whether
+    # or not this SDK knows it (see {#reason_info}).
     field :reason
     field :duplicate_check, DuplicateCheck
     # nil until the verification's personal data is erased.

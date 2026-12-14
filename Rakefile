@@ -35,6 +35,13 @@ task :drift do
   abort "drift found" unless ProofAgeSync.run_check.zero?
 end
 
+desc "Regenerate lib/proofage/facts.rb from openapi.json (x-proofage)"
+task :generate_facts do
+  require_relative "scripts/generate_facts"
+  File.binwrite(ProofAgeFacts::TARGET, ProofAgeFacts.render(JSON.parse(File.binread(ProofAgeFacts::SPEC_PATH).force_encoding("UTF-8"))))
+  puts "lib/proofage/facts.rb generated"
+end
+
 task default: [:test, :standard]
 
 desc "Live check against a real TEST workspace (keys in .env; needs cloudflared). Never run in CI."
