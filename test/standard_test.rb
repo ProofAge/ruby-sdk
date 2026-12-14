@@ -33,11 +33,13 @@ class StandardTest < Minitest::Test
     "hmac.timestamped" => :run_hmac_timestamped,
     "hmac.webhook" => :run_hmac_webhook,
     "error.response" => :run_error_response,
-    "error.transport" => :run_error_transport
+    "error.transport" => :run_error_transport,
+    "webhook.verify" => :run_webhook_verify,
+    "webhook.sign" => :run_webhook_sign
   }
   # Kinds whose runner a later task writes (removed in the last task).
   PENDING = %w[
-    webhook.verify webhook.sign retry.sequence pagination.iterate path.segment
+    retry.sequence pagination.iterate path.segment
   ].freeze
 
   def run_case(file, kase)
@@ -233,5 +235,52 @@ class StandardTest < Minitest::Test
     error = assert_raises(ProofAge::Error) { client.verifications.get(file["args"]["verification"]) }
     assert_error_kind(error, kase["expect"])
     assert_same raised, error.cause
+  end
+
+  # --- webhook.* -------------------------------------------------------------------------
+
+  def run_webhook_verify(file, kase)
+    options = {api_key: file["api_key"], secret_key: file["secret"], tolerance: kase.fetch("tolerance", file["tolerance"]), now: kase["now"]}
+    expect = kase["expect"]
+    unless expect["valid"]
+      error = assert_raises(ProofAge::Error) { ProofAge::Webhook.verify!(kase["body"].b, kase["headers"], **options) }
+      assert_error_kind(error.tap { |e| assert_kind_of ProofAge::WebhookVerificationError, e }, {"error_kind" => "webhook_verification", "code" => expect["code"]})
+      return
+    end
+
+    event = ProofAge::Webhook.verify!(kase["body"].b, kase["headers"], **options)
+    wanted = expect["event"]
+    assert_equal wanted["verification_id"], event.verification_id
+    assert_equal wanted["event"], event.event
+    assert_equal wanted["status"], event.status
+    assert_same_or_nil wanted["reason"], event.reason
+    assert_same_or_nil wanted["delivery_id"], event.delivery_id
+    Array(expect["unknown"]).each do |field|
+      case field
+      when "status"
+        refute event.final?
+        refute event.approved?
+        refute event.needs_resubmission?
+      when "reason"
+        assert_nil event.reason_info
+      when "event"
+        refute_includes ProofAge::WebhookEventKind::ALL, event.event
+      end
+    end
+  end
+
+  def run_webhook_sign(file, kase)
+    require "proofage/testing"
+    hook = ProofAge::Testing.signed_webhook(
+      kase["payload"], api_key: file["api_key"], secret_key: file["secret"], timestamp: kase["timestamp"], delivery_id: kase["delivery_id"]
+    )
+    assert_equal kase["payload"], JSON.parse(hook.body.dup.force_encoding(Encoding::UTF_8))
+    assert_equal OpenSSL::HMAC.hexdigest("SHA256", file["secret"], "#{kase["timestamp"]}.".b + hook.body), hook.headers["X-HMAC-Signature"]
+    assert_equal kase["timestamp"].to_s, hook.headers["X-Timestamp"]
+    assert_equal file["api_key"], hook.headers["X-Auth-Client"]
+    delivery = hook.headers["X-ProofAge-Webhook-Delivery-Id"]
+    kase["delivery_id"] ? assert_equal(kase["delivery_id"], delivery) : refute_empty(delivery.to_s)
+    event = ProofAge::Webhook.verify!(hook.body, hook.headers, api_key: file["api_key"], secret_key: file["secret"], tolerance: file["tolerance"], now: kase["timestamp"])
+    assert_equal delivery, event.delivery_id
   end
 end

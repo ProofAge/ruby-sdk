@@ -274,8 +274,33 @@ class WebhookTest < Minitest::Test
     assert_equal "x", event["future"]
     old = JSON.generate("verification_id" => "v", "status" => "declined", "reason" => "document.face.mismatch", "timestamp" => "t")
     legacy = verify!(old, headers_for(old))
-    assert_nil legacy.event
+    assert_equal "status.updated", legacy.event
     assert legacy.status_updated?, "a body without event means status.updated"
+  end
+
+  def test_an_event_without_the_event_key_is_status_updated
+    event = ProofAge::Webhook.parse(JSON.generate("verification_id" => "v", "status" => "approved"))
+    assert_equal ProofAge::WebhookEventKind::STATUS_UPDATED, event.event
+    assert event.status_updated?
+    refute event.data_updated?
+  end
+
+  def test_an_explicit_null_event_is_status_updated
+    event = ProofAge::Webhook.parse('{"verification_id":"v","event":null,"status":"approved"}')
+    assert_equal "status.updated", event.event
+    assert event.status_updated?
+    assert_equal "data.updated", ProofAge::Webhook.parse('{"event":"data.updated"}').event
+    assert_equal "something.new", ProofAge::Webhook.parse('{"event":"something.new"}').event
+  end
+
+  def test_the_default_event_does_not_change_the_raw_data
+    body = '{"verification_id":"v","status":"approved"}'
+    event = ProofAge::Webhook.parse(body)
+    assert_equal "status.updated", event.event
+    assert_nil event["event"]
+    refute event.to_h.key?("event")
+    assert_equal({"verification_id" => "v", "status" => "approved"}, event.to_h)
+    assert_equal body.b, event.raw_body
   end
 
   def test_header_lookup_accepts_rack_env_any_case_hash_and_an_object_with_brackets

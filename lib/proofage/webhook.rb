@@ -17,9 +17,18 @@ module ProofAge
     include StatusReading
 
     field :verification_id
-    # "status.updated" or "data.updated"; nil on a body sent before the field existed, which
-    # means status.updated. An event added later arrives as a plain String.
+    # "status.updated" or "data.updated". A body without +event+ (or with a null one: a retry of
+    # a delivery created before the field existed) is +status.updated+, so this is never nil.
+    # An event added later arrives as a plain String. +event["event"]+ and {#to_h} still show
+    # what was received.
     field :event
+    remove_method :event
+
+    # @return [String]
+    def event
+      received = self["event"]
+      received.nil? ? WebhookEventKind::STATUS_UPDATED : received
+    end
     # A {VerificationStatus} value; on data.updated the current status, unchanged.
     field :status
     field :external_id
@@ -70,7 +79,7 @@ module ProofAge
 
     # Whether the verification moved to {#status} (an absent +event+ counts).
     def status_updated?
-      event.nil? || event == WebhookEventKind::STATUS_UPDATED
+      event == WebhookEventKind::STATUS_UPDATED
     end
 
     # Whether someone corrected document fields (not a decision).
