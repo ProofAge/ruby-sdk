@@ -407,4 +407,43 @@ class ResourcesTest < Minitest::Test
     assert_equal "F", ProofAge::DocumentGender::FEMALE
     assert_nil ProofAge::Verification.new({}).status
   end
+
+  def page_answer(ids, next_cursor)
+    response(200, {"data" => ids.map { |id| verification_json("id" => id) }, "next_cursor" => next_cursor})
+  end
+
+  def test_each_without_a_block_returns_an_enumerator
+    c = client_with(page_answer(%w[a b], "c2"), page_answer(%w[c], nil))
+    enumerator = c.verifications.each(limit: 2)
+    assert_kind_of Enumerator, enumerator
+    assert_empty @adapter.requests, "nothing is fetched until the enumerator is used"
+    assert_equal %w[a b], enumerator.first(2).map(&:id)
+    assert_equal 1, @adapter.requests.size
+    c = client_with(page_answer(%w[a b], "c2"), page_answer(%w[c], nil))
+    assert_equal %w[a b c], c.verifications.each(limit: 2).lazy.map(&:id).to_a
+  end
+
+  def test_each_with_a_block_yields_every_verification_and_returns_nil
+    c = client_with(page_answer(%w[a], "c2"), page_answer(%w[b], nil))
+    seen = []
+    assert_nil(c.verifications.each(status: "approved") { |v| seen << v })
+    assert_equal %w[a b], seen.map(&:id)
+    assert_instance_of ProofAge::Verification, seen.first
+    assert_includes @adapter.requests.last.url, "cursor=c2"
+    assert_includes @adapter.requests.last.url, "status=approved"
+  end
+
+  def test_each_continues_past_an_empty_page_that_has_a_cursor
+    c = client_with(page_answer([], "c2"), page_answer(%w[a], nil))
+    assert_equal %w[a], c.verifications.each.map(&:id)
+    assert_equal 2, @adapter.requests.size
+  end
+
+  def test_each_raises_the_error_of_a_later_page_after_yielding_the_first
+    c = client_with(page_answer(%w[a], "c2"), response(404, {"message" => "gone"}))
+    seen = []
+    assert_raises(ProofAge::NotFoundError) { c.verifications.each { |v| seen << v.id } }
+    assert_equal %w[a], seen
+    assert_equal 2, @adapter.requests.size
+  end
 end

@@ -41,12 +41,11 @@ class StandardTest < Minitest::Test
     "webhook.verify" => :run_webhook_verify,
     "webhook.sign" => :run_webhook_sign,
     "retry.sequence" => :run_retry_sequence,
-    "path.segment" => :run_path_segment
+    "path.segment" => :run_path_segment,
+    "pagination.iterate" => :run_pagination_iterate
   }
   # Kinds whose runner a later task writes (removed in the last task).
-  PENDING = %w[
-    pagination.iterate
-  ].freeze
+  PENDING = [].freeze
 
   def run_case(file, kase)
     kind = kase["kind"]
@@ -430,5 +429,31 @@ class StandardTest < Minitest::Test
     assert_equal expect["path"], path
     canonical = "#{request.headers["X-Timestamp"]}.#{request.verb}#{path}"
     assert_equal OpenSSL::HMAC.hexdigest("SHA256", file["secret"], canonical), request.headers["X-HMAC-Signature"]
+  end
+
+  def decoded_query(url)
+    query = url.split("?", 2)[1].to_s
+    query.split("&").to_h do |pair|
+      key, value = pair.split("=", 2)
+      [URI.decode_uri_component(key), URI.decode_uri_component(value.to_s)]
+    end
+  end
+
+  def run_pagination_iterate(file, kase)
+    pages = kase["pages"].map do |page|
+      items = page["ids"].map { |id| file["item_template"].merge("id" => id) }
+      response(200, {"data" => items, "next_cursor" => page["next_cursor"]})
+    end
+    adapter = FakeAdapter.new(*pages)
+    client = build_client(adapter)
+    params = kase["params"].transform_keys(&:to_sym)
+    params[:limit] = Integer(params[:limit], 10) if params.key?(:limit)
+    iterator = client.verifications.each(**params)
+    ids = (kase["take"] ? iterator.first(kase["take"]) : iterator.to_a).map(&:id)
+    assert_equal kase["expect"]["ids"], ids
+    assert_equal kase["expect"]["queries"].size, adapter.requests.size, "requests made"
+    kase["expect"]["queries"].each_with_index do |query, index|
+      assert_equal query, decoded_query(adapter.requests[index].url)
+    end
   end
 end

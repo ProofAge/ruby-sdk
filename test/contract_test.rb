@@ -19,6 +19,8 @@ class ContractTest < Minitest::Test
       response: ProofAge::CreatedVerification, status: "201", request_kind: :json),
     "verifications.list" => Operation.new(verb: "GET", path: "/verifications", resource: RES::Verifications, method: :list,
       response: ProofAge::VerificationList),
+    "verifications.each" => Operation.new(verb: "GET", path: "/verifications", resource: RES::Verifications, method: :each,
+      response: ProofAge::VerificationList),
     "verifications.get" => Operation.new(verb: "GET", path: "/verifications/{verification}", resource: RES::Verifications, method: :get,
       response: ProofAge::Verification),
     "verifications.accept_consent" => Operation.new(verb: "POST", path: "/verifications/{verification}/consent", resource: RES::Verifications,
@@ -120,7 +122,7 @@ class ContractTest < Minitest::Test
         got = (keywords(op) - [:idempotency_key] - (op.keywords_extra || [])).map(&:to_s).sort
         assert_equal want, got, "#{name}: keywords vs the spec's request properties"
       when nil
-        next if name == "verifications.list"
+        next if %w[verifications.list verifications.each].include?(name)
         assert_empty keywords(op) - [:idempotency_key], "#{name} takes no request fields"
       end
     end
@@ -129,7 +131,7 @@ class ContractTest < Minitest::Test
   def test_query_keywords_match_the_spec
     OPERATIONS.each do |name, op|
       want = (operation_spec(op)["parameters"] || []).select { |p| p["in"] == "query" }.map { |p| p["name"] }.sort
-      got = (name == "verifications.list") ? keywords(op).map(&:to_s).sort : []
+      got = %w[verifications.list verifications.each].include?(name) ? keywords(op).map(&:to_s).sort : []
       assert_equal want, got, "#{name}: query parameters"
     end
   end
@@ -153,7 +155,7 @@ class ContractTest < Minitest::Test
       checked << name
     end
     assert_equal %w[
-      verifications.accept_consent verifications.create verifications.document verifications.erase_personal_data
+      verifications.accept_consent verifications.create verifications.document verifications.each verifications.erase_personal_data
       verifications.estimation verifications.get verifications.list verifications.set_test_outcome
       webhook_subscriptions.create webhook_subscriptions.list workspace.consent workspace.get
     ], checked.sort, "the spec started or stopped describing a response: review the SDK"

@@ -62,6 +62,27 @@ module ProofAge
         VerificationList.new(@transport.run(@transport.json_call("GET", "verifications", query: query)))
       end
 
+      # Walks every verification the filters match, following +next_cursor+ until it is nil. A
+      # page is fetched only when the previous one is used up, and an API error is raised from
+      # the iteration. Takes the keywords of {#list}; +limit+ is the page size, not a total.
+      #
+      #   client.verifications.each(status: "approved") { |verification| ... }
+      #   client.verifications.each.first(3)        # an Enumerator without a block
+      #
+      # @yieldparam verification [Verification]
+      # @return [nil, Enumerator<Verification>] nil with a block, else an Enumerator
+      def each(status: nil, external_id: nil, limit: nil, cursor: nil)
+        return enum_for(:each, status: status, external_id: external_id, limit: limit, cursor: cursor) unless block_given?
+
+        loop do
+          page = list(status: status, external_id: external_id, limit: limit, cursor: cursor)
+          page.data.to_a.each { |verification| yield verification }
+          cursor = page.next_cursor
+          break if cursor.nil?
+        end
+        nil
+      end
+
       # Returns one verification (GET /v1/verifications/{id}).
       #
       # @return [Verification]

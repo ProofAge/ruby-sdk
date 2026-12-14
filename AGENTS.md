@@ -205,6 +205,7 @@ Confirms that the person is the one who passed an earlier ID verification. Creat
 
 ### GET /verifications — `client.verifications.list(status: nil, external_id: nil, limit: nil, cursor: nil)` → `VerificationList`
 Request (query, all optional; `nil` values are left out): `status` (a String, or an Array joined with commas; `VerificationStatus::DOCUMENTS_REQUIRED` is not a filter, such a verification is stored as `started`), `external_id: String(<=255)` (exact, case-sensitive), `limit: Integer(1..100, default 20)`, `cursor: String` (the previous page's `next_cursor`; send the same filters with it).
+Auto-pagination: `client.verifications.each(status: nil, external_id: nil, limit: nil, cursor: nil)` yields every `Verification` of every page (`limit` is the page size, not a total) and returns `nil`; without a block it returns an `Enumerator` (`first(3)`, `lazy`, `take_while` work; a page is fetched only when the previous one is used up). An API error is raised from the iteration.
 Response: `{ data: [Verification], next_cursor: String | nil }` — newest first, each item the shape `get` returns; `next_cursor` is `nil` on the last page. Only the API key's workspace is listed.
 Errors: `422` `ValidationError` (unknown status, `limit` out of range).
 
