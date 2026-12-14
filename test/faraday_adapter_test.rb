@@ -198,7 +198,7 @@ class FaradayAdapterTest < Minitest::Test
       begin
         require "faraday/net_http_persistent" if name == :net_http_persistent
       rescue LoadError
-        next
+        skip "faraday-net_http_persistent not installed"
       end
       truncating_server do |origin|
         adapter = ProofAge::Adapters::Faraday.new(adapter: name)

@@ -49,7 +49,7 @@ module ProofAge
       module StrictEof
         def connection_for(uri)
           super do |connection|
-            connection.http.ignore_eof = false
+            connection.http.ignore_eof = false if connection.respond_to?(:http)
             yield connection
           end
         end
