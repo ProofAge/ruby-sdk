@@ -138,4 +138,65 @@ class SyncTest < Minitest::Test
     assert_nil ProofAgeSync.latest_standard_tag("")
     assert_nil ProofAgeSync.latest_standard_tag("aaaa\trefs/tags/nightly\n")
   end
+
+  def test_a_failed_standard_fetch_leaves_the_spec_and_the_tree_untouched
+    with_dirs do |source, destination|
+      live_spec = File.join(source, "openapi.json")
+      local_spec = File.join(destination, "openapi.json")
+      File.binwrite(live_spec, "{\"new\":true}")
+      File.binwrite(local_spec, "{\"old\":true}")
+      missing = File.join(source, "nowhere")
+      assert_raises(Errno::ENOENT) do
+        ProofAgeSync.run_sync(spec_source: live_spec, spec_path: local_spec, standard_source: missing, standard_dir: destination)
+      end
+      assert_equal "{\"old\":true}", File.binread(local_spec)
+      assert_equal ["openapi.json"], listing(destination)
+
+      build_standard(source, {"fixtures/a.json" => "{}", "shared/p.md" => "text"}, hashes: {"shared/p.md" => "0" * 64})
+      assert_raises(ArgumentError) do
+        ProofAgeSync.run_sync(spec_source: live_spec, spec_path: local_spec, standard_source: source, standard_dir: destination)
+      end
+      assert_equal "{\"old\":true}", File.binread(local_spec)
+      assert_equal ["openapi.json"], listing(destination)
+    end
+  end
+
+  def test_a_good_sync_writes_both
+    with_dirs do |source, destination|
+      build_standard(source, {"fixtures/a.json" => "{}"})
+      live_spec = File.join(source, "openapi.json")
+      local_spec = File.join(destination, "openapi.json")
+      File.binwrite(live_spec, "{\"new\":true}")
+      capture_io { ProofAgeSync.run_sync(spec_source: live_spec, spec_path: local_spec, standard_source: source, standard_dir: destination) }
+      assert_equal "{\"new\":true}", File.binread(local_spec)
+      assert_equal %w[fixtures/a.json manifest.json openapi.json], listing(destination)
+    end
+  end
+
+  def test_check_reports_the_spec_first_and_an_unreachable_standard_as_one_line
+    with_dirs do |source, destination|
+      live_spec = File.join(source, "openapi.json")
+      local_spec = File.join(destination, "openapi.json")
+      File.binwrite(live_spec, "{\"new\":true}")
+      File.binwrite(local_spec, "{\"old\":true}")
+      env = {"PROOFAGE_OPENAPI_SRC" => live_spec, "PROOFAGE_STANDARD_SRC" => File.join(source, "nowhere")}
+      status = nil
+      out, = capture_io { with_env(env) { status = ProofAgeSync.run_check(spec_path: local_spec, standard_dir: destination) } }
+      assert_equal 1, status
+      lines = out.lines.map(&:strip)
+      assert_equal 2, lines.size, out
+      assert_includes lines[0], "openapi.json differs"
+      assert_includes lines[1], "could not compare the standard"
+      refute_includes out, "\n\tfrom "
+    end
+  end
+
+  def test_the_manifest_kinds_must_be_an_array_of_non_empty_strings
+    ["x", [1], [""], {"a" => 1}].each do |kinds|
+      manifest = {"standard" => "1", "files" => {"fixtures/a.json" => {"sha256" => "0" * 64, "kinds" => kinds}}}
+      assert_raises(ArgumentError, kinds.inspect) { ProofAgeSync.parse_manifest(JSON.generate(manifest)) }
+    end
+    ok = {"standard" => "1", "files" => {"fixtures/a.json" => {"sha256" => "0" * 64, "kinds" => ["k.one"]}}}
+    assert ProofAgeSync.parse_manifest(JSON.generate(ok))
+  end
 end

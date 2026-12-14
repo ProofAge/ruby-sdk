@@ -25,7 +25,7 @@ desc "Refresh openapi.json (PROOFAGE_OPENAPI_SRC) and vendor the SDK standard (P
 task :sync_spec do
   require_relative "scripts/sync"
   ProofAgeSync.run_sync
-rescue ArgumentError, RuntimeError => e
+rescue ArgumentError, RuntimeError, SystemCallError, SocketError, JSON::ParserError => e
   abort e.message
 end
 
@@ -33,6 +33,8 @@ desc "Print every difference between the bundled spec and standard and the live 
 task :drift do
   require_relative "scripts/sync"
   abort "drift found" unless ProofAgeSync.run_check.zero?
+rescue ArgumentError, RuntimeError, SystemCallError, SocketError => e
+  abort e.message
 end
 
 desc "Regenerate lib/proofage/facts.rb from openapi.json (x-proofage)"

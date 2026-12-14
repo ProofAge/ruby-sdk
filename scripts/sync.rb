@@ -47,10 +47,15 @@ module ProofAgeSync
     source.match?(URL_PATTERN) ? "#{source.chomp("/")}/#{path}" : File.join(source, path)
   end
 
-  def sync_spec(source, destination)
+  # The spec bytes at +source+, checked to be JSON; nothing is written.
+  def fetch_spec(source)
     body = read(source)
     JSON.parse(body.dup.force_encoding(Encoding::UTF_8))
-    File.binwrite(destination, body)
+    body
+  end
+
+  def sync_spec(source, destination)
+    File.binwrite(destination, fetch_spec(source))
     destination
   end
 
@@ -71,16 +76,20 @@ module ProofAgeSync
       unless entry.is_a?(Hash) && entry["sha256"].to_s.match?(/\A[0-9a-f]{64}\z/)
         raise ArgumentError, "the manifest has no sha256 for #{path}"
       end
+      kinds = entry["kinds"]
+      valid_kinds = kinds.nil? || (kinds.is_a?(Array) && kinds.all? { |kind| kind.is_a?(String) && !kind.empty? })
+      unless valid_kinds
+        raise ArgumentError, "the manifest's kinds for #{path} must be an array of non-empty strings"
+      end
     end
     manifest
   end
 
-  # Copies manifest.json and every file it lists from +source+ (a directory or a URL prefix)
-  # to +destination+, verifying each sha256 before anything is written. Files under fixtures/,
-  # schemas/ and shared/ that the manifest does not list are removed.
+  # Reads manifest.json and every file it lists from +source+ (a directory or a URL prefix),
+  # verifying each sha256, and writes nothing.
   #
-  # @return [Array<String>] the paths written, relative to +destination+
-  def sync_standard(source, destination)
+  # @return [Hash{String => String}] relative path => bytes, manifest.json included
+  def fetch_standard(source)
     manifest_bytes = read(join(source, "manifest.json"))
     manifest = parse_manifest(manifest_bytes)
     contents = manifest["files"].to_h do |path, entry|
@@ -90,7 +99,14 @@ module ProofAgeSync
       [path, bytes]
     end
     contents["manifest.json"] = manifest_bytes
+    contents
+  end
 
+  # Writes fetched files under +destination+; files under fixtures/, schemas/ and shared/ that
+  # the manifest does not list are removed.
+  #
+  # @return [Array<String>] the paths written, relative to +destination+
+  def write_standard(contents, destination)
     VENDORED_DIRS.each do |dir|
       Dir.glob(File.join(destination, dir, "*")).each do |existing|
         relative = existing.delete_prefix("#{destination}/")
@@ -105,6 +121,11 @@ module ProofAgeSync
     contents.keys.sort
   end
 
+  # Fetches (verifying every sha256 before anything is written) and writes.
+  def sync_standard(source, destination)
+    write_standard(fetch_standard(source), destination)
+  end
+
   # The highest +v<N>+ tag of a `git ls-remote --tags --refs` listing, by number; nil when
   # there is none. Tags such as v1.1 or nightly are ignored.
   def latest_standard_tag(ls_remote)
@@ -115,10 +136,14 @@ module ProofAgeSync
     numbers.empty? ? nil : "v#{numbers.max}"
   end
 
-  # @return [Array<String>] a description of each difference; empty when none
-  def check(spec_source:, standard_source: nil, latest_tag: nil, spec_path: SPEC_PATH, standard_dir: STANDARD_DIR)
+  # @return [Array<String>] a description of each difference of the spec; empty when none
+  def check_spec(spec_source:, spec_path: SPEC_PATH)
+    (read(spec_source) == File.binread(spec_path)) ? [] : ["openapi.json differs from #{spec_source}"]
+  end
+
+  # @return [Array<String>] a description of each difference of the standard; empty when none
+  def check_standard(standard_source: nil, latest_tag: nil, standard_dir: STANDARD_DIR)
     differences = []
-    differences << "openapi.json differs from #{spec_source}" unless read(spec_source) == File.binread(spec_path)
     if standard_source
       vendored = File.binread(File.join(standard_dir, "manifest.json"))
       unless read(join(standard_source, "manifest.json")) == vendored
@@ -129,6 +154,12 @@ module ProofAgeSync
       differences << "the standard has a newer tag (#{latest_tag}); this SDK vendors #{STANDARD_TAG}"
     end
     differences
+  end
+
+  # @return [Array<String>] a description of each difference; empty when none
+  def check(spec_source:, standard_source: nil, latest_tag: nil, spec_path: SPEC_PATH, standard_dir: STANDARD_DIR)
+    check_spec(spec_source: spec_source, spec_path: spec_path) +
+      check_standard(standard_source: standard_source, latest_tag: latest_tag, standard_dir: standard_dir)
   end
 
   def spec_source
@@ -142,34 +173,52 @@ module ProofAgeSync
   end
 
   def remote_latest_tag
-    out, status = Open3.capture2("git", "ls-remote", "--tags", "--refs", STANDARD_GIT, "v*")
-    raise "git ls-remote #{STANDARD_GIT} failed" unless status.success?
+    out, err, status = Open3.capture3("git", "ls-remote", "--tags", "--refs", STANDARD_GIT, "v*")
+    raise "git ls-remote #{STANDARD_GIT} failed (#{err.lines.last.to_s.strip})" unless status.success?
     latest_standard_tag(out)
   end
 
-  def run_sync
-    sync_spec(spec_source, SPEC_PATH)
+  # Fetches and verifies the spec and the standard first; only then writes either, so a failed
+  # fetch leaves the tree untouched.
+  def run_sync(spec_source: self.spec_source, spec_path: SPEC_PATH, standard_source: nil, standard_dir: STANDARD_DIR)
+    standard_source ||= local_standard_source || "#{STANDARD_RAW}/#{STANDARD_TAG}"
+    spec = fetch_spec(spec_source)
+    standard = fetch_standard(standard_source)
+    File.binwrite(spec_path, spec)
     puts "openapi.json refreshed from #{spec_source}"
-    source = local_standard_source || "#{STANDARD_RAW}/#{STANDARD_TAG}"
-    written = sync_standard(source, STANDARD_DIR)
-    puts "standard #{STANDARD_TAG}: #{written.size} files vendored from #{source}"
+    written = write_standard(standard, standard_dir)
+    puts "standard #{STANDARD_TAG}: #{written.size} files vendored from #{standard_source}"
   end
 
+  # Compares the spec first and reports it, then the standard; a failure to reach either is one
+  # line, not a backtrace.
+  #
   # @return [Integer] the exit status
-  def run_check
-    source = local_standard_source
-    tag = nil
-    if source.nil?
-      tag = remote_latest_tag
-      if tag.nil?
-        puts "no released standard tag yet: nothing to compare the vendored standard with"
-      else
-        source = "#{STANDARD_RAW}/#{tag}"
-      end
+  def run_check(spec_path: SPEC_PATH, standard_dir: STANDARD_DIR)
+    lines = guarded("could not compare the spec with #{spec_source}") do
+      check_spec(spec_source: spec_source, spec_path: spec_path)
     end
-    differences = check(spec_source: spec_source, standard_source: source, latest_tag: tag)
-    differences.each { |difference| puts difference }
-    differences.empty? ? 0 : 1
+    lines += guarded("could not compare the standard") do
+      source = local_standard_source
+      tag = nil
+      if source.nil?
+        tag = remote_latest_tag
+        if tag.nil?
+          puts "no released standard tag yet: nothing to compare the vendored standard with"
+        else
+          source = "#{STANDARD_RAW}/#{tag}"
+        end
+      end
+      check_standard(standard_source: source, latest_tag: tag, standard_dir: standard_dir)
+    end
+    lines.each { |line| puts line }
+    lines.empty? ? 0 : 1
+  end
+
+  def guarded(prefix)
+    yield
+  rescue => e
+    ["#{prefix}: #{e.message.lines.first.to_s.strip}"]
   end
 end
 
@@ -177,6 +226,10 @@ if $PROGRAM_NAME == __FILE__
   if ARGV.include?("--check")
     exit ProofAgeSync.run_check
   else
-    ProofAgeSync.run_sync
+    begin
+      ProofAgeSync.run_sync
+    rescue ArgumentError, RuntimeError, SystemCallError, SocketError, JSON::ParserError => e
+      abort e.message
+    end
   end
 end

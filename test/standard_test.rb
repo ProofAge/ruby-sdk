@@ -78,6 +78,8 @@ class StandardTest < Minitest::Test
       assert_match(%r{\A(fixtures|schemas|shared)/[A-Za-z0-9._-]+\z}, path)
       assert_match(/\A[0-9a-f]{64}\z/, entry["sha256"], path)
       assert_empty entry.keys - %w[sha256 kinds], path
+      kinds = entry["kinds"]
+      assert(kinds.nil? || (kinds.is_a?(Array) && kinds.all? { |kind| kind.is_a?(String) && !kind.empty? }), "#{path}: kinds")
     end
   end
 
