@@ -295,4 +295,16 @@ class ClientTest < Minitest::Test
     assert_equal({"ok" => true}, ok.request(:get, "verifications", query: {"a_b" => "1", "b-c" => "2", :status => "x", "n1" => "3"}))
     assert_equal "https://api.proofage.net/v1/verifications?a_b=1&b-c=2&n1=3&status=x", adapter.requests.first.url
   end
+
+  def test_a_400_is_a_bad_request_error
+    assert_equal ProofAge::BadRequestError, ProofAge::APIError.class_for(400)
+    assert_operator ProofAge::BadRequestError, :<, ProofAge::APIError
+    error = ProofAge::APIError.from_response(
+      http_method: "POST", path: "/v1/verifications", status: 400,
+      body: '{"error":{"code":"IDEMPOTENCY_KEY_INVALID","message":"bad key"}}'
+    )
+    assert_instance_of ProofAge::BadRequestError, error
+    assert_equal "IDEMPOTENCY_KEY_INVALID", error.code
+    assert_equal 400, error.status
+  end
 end

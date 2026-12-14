@@ -73,6 +73,7 @@ module ProofAge
     # @api private
     def self.class_for(status)
       case status
+      when 400 then BadRequestError
       when 401 then AuthenticationError
       when 402 then PaymentRequiredError
       when 403 then PermissionDeniedError
@@ -110,6 +111,9 @@ module ProofAge
       text
     end
   end
+
+  # 400, such as IDEMPOTENCY_KEY_INVALID.
+  class BadRequestError < APIError; end
 
   # 401: a missing or wrong key or signature, or a clock too far off (after the one resend).
   class AuthenticationError < APIError; end

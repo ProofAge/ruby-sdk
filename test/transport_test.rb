@@ -357,7 +357,7 @@ class TransportTest < Minitest::Test
     {
       401 => ProofAge::AuthenticationError, 402 => ProofAge::PaymentRequiredError, 403 => ProofAge::PermissionDeniedError,
       404 => ProofAge::NotFoundError, 409 => ProofAge::ConflictError, 422 => ProofAge::ValidationError,
-      429 => ProofAge::RateLimitError, 500 => ProofAge::ServerError, 503 => ProofAge::ServerError, 400 => ProofAge::APIError,
+      429 => ProofAge::RateLimitError, 500 => ProofAge::ServerError, 503 => ProofAge::ServerError, 400 => ProofAge::BadRequestError,
       418 => ProofAge::APIError
     }.each do |status, klass|
       error = assert_raises(ProofAge::APIError) { client(FakeAdapter.new(response(status, {})), retry_attempts: 1).workspace.get }

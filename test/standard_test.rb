@@ -31,11 +31,13 @@ class StandardTest < Minitest::Test
     "hmac.request" => :run_hmac_request,
     "hmac.multipart" => :run_hmac_multipart,
     "hmac.timestamped" => :run_hmac_timestamped,
-    "hmac.webhook" => :run_hmac_webhook
+    "hmac.webhook" => :run_hmac_webhook,
+    "error.response" => :run_error_response,
+    "error.transport" => :run_error_transport
   }
   # Kinds whose runner a later task writes (removed in the last task).
   PENDING = %w[
-    webhook.verify webhook.sign error.response error.transport retry.sequence pagination.iterate path.segment
+    webhook.verify webhook.sign retry.sequence pagination.iterate path.segment
   ].freeze
 
   def run_case(file, kase)
@@ -173,5 +175,63 @@ class StandardTest < Minitest::Test
     refute_nil canonical
     refute_equal kase["payload"].b, canonical
     assert_equal kase["expected_canonical"], ProofAge::Webhook.sign(canonical, secret_key: secret, timestamp: timestamp)
+  end
+
+  # --- error.* ---------------------------------------------------------------------------
+
+  ERROR_KINDS = {
+    "bad_request" => ProofAge::BadRequestError, "authentication" => ProofAge::AuthenticationError,
+    "payment_required" => ProofAge::PaymentRequiredError, "permission" => ProofAge::PermissionDeniedError,
+    "not_found" => ProofAge::NotFoundError, "conflict" => ProofAge::ConflictError,
+    "validation" => ProofAge::ValidationError, "rate_limit" => ProofAge::RateLimitError,
+    "server" => ProofAge::ServerError, "network" => ProofAge::TransportError,
+    "webhook_verification" => ProofAge::WebhookVerificationError, "base" => ProofAge::APIError
+  }.freeze
+
+  # +expect+ is an error expectation: error_kind, status, code, and optionally retry_after and
+  # field_errors, which are compared only when the key is present.
+  def assert_error_kind(error, expect)
+    kind = expect.fetch("error_kind")
+    assert_kind_of ERROR_KINDS.fetch(kind), error, "error kind #{kind}"
+    assert_kind_of ProofAge::Error, error
+    assert_instance_of ProofAge::APIError, error if kind == "base"
+    if kind == "webhook_verification"
+      assert_same_or_nil expect["code"], error.code
+      return
+    end
+    return if kind == "network"
+
+    assert_equal expect["status"], error.status
+    assert_same_or_nil expect["code"], error.code
+    if expect.key?("retry_after")
+      if expect["retry_after"].nil?
+        assert_nil error.retry_after
+      else
+        assert_in_delta expect["retry_after"], error.retry_after, 0.001
+      end
+    end
+    assert_same_or_nil expect["field_errors"], error.validation_errors if expect.key?("field_errors")
+  end
+
+  def assert_same_or_nil(expected, actual)
+    expected.nil? ? assert_nil(actual) : assert_equal(expected, actual)
+  end
+
+  def run_error_response(file, kase)
+    response = kase["response"]
+    adapter = FakeAdapter.new(ProofAge::HTTP::Response.new(status: response["status"], headers: response["headers"], body: response["body"].b))
+    client = build_client(adapter, retry_attempts: 1)
+    error = assert_raises(ProofAge::Error) { client.verifications.get(file["args"]["verification"]) }
+    assert_error_kind(error, kase["expect"])
+    assert_equal 1, adapter.requests.size
+  end
+
+  def run_error_transport(file, kase)
+    raised = (kase["transport"] == "not_sent") ? ProofAge::HTTP::ConnectError.new("connection refused") : ProofAge::HTTP::TimeoutError.new("timed out")
+    adapter = FakeAdapter.new(raised)
+    client = build_client(adapter, retry_attempts: 1)
+    error = assert_raises(ProofAge::Error) { client.verifications.get(file["args"]["verification"]) }
+    assert_error_kind(error, kase["expect"])
+    assert_same raised, error.cause
   end
 end

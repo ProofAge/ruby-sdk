@@ -84,7 +84,8 @@ ProofAge::Error < StandardError
 │   └── TimeoutError
 ├── APIError                    an error status: status, code, api_message, error_data, validation_errors,
 │   │                           retry_after (Float seconds), http_method, path, response_body
-│   ├── AuthenticationError (401)  PaymentRequiredError (402)  PermissionDeniedError (403)
+│   ├── BadRequestError (400)  AuthenticationError (401)  PaymentRequiredError (402)
+│   ├── PermissionDeniedError (403)
 │   ├── NotFoundError (404)  ConflictError (409)  ValidationError (422)  RateLimitError (429)
 │   ├── ServerError (5xx)
 │   └── UnexpectedResponseError
@@ -107,6 +108,7 @@ end
 
 | Class | Status | Notes |
 |---|---|---|
+| `BadRequestError` | 400 | `IDEMPOTENCY_KEY_INVALID` |
 | `AuthenticationError` | 401 | also `TIMESTAMP_OUT_OF_RANGE` (second time), `REPLAYED_REQUEST` (second time), `MISSING_SIGNATURE` |
 | `PaymentRequiredError` | 402 | code `PAYMENT_METHOD_REQUIRED`; `error_data` has `free_verifications_remaining`, `trial_ends_at`, `trial_active` |
 | `PermissionDeniedError` | 403 | `TEST_WORKSPACE_ONLY` from `set_test_outcome` in a live workspace; `VERIFICATION_MISMATCH` from `erase_personal_data` |
@@ -116,7 +118,7 @@ end
 | `RateLimitError` | 429 | `retry_after` set when sent; `RATE_LIMIT`, `REAUTH_RATE_LIMITED` |
 | `ServerError` | 5xx | `ERASURE_FAILED` (503) from `erase_personal_data` |
 | `UnexpectedResponseError` | any | a 2xx that is not JSON or is empty where an object is promised (`base_url` most likely points at a website), a body over 32 MiB (download error bodies over 1 MiB), or a redirect |
-| `APIError` | other | any other status, such as `400 IDEMPOTENCY_KEY_INVALID` |
+| `APIError` | other | any other status, such as `418`: the base class itself, with no narrower kind |
 
 The API uses four error body shapes; the client reads all of them:
 
@@ -190,7 +192,7 @@ Response: `{ id: Integer, version: Integer, text_sha256: String, url: String }` 
 ### POST /verifications — `client.verifications.create(**fields, idempotency_key: nil)` → `CreatedVerification`
 Request (all optional): `callback_url: String(<=2048)`, `external_id: String(<=255)`, `external_metadata: Hash`, `metadata: Hash`, `reference_verification_id: String(uuid)`. `reference_verification_id` makes the session a **face re-verification** (see below).
 Response (`201`): `{ id, external_id, external_metadata, redirect_url, status, reason, duplicate_check: DuplicateCheck, erasure: Erasure | nil, consent_accepted_at, created_at, updated_at, reauth: Reauth | nil, url }` — `url` is the hosted session the person opens. `reauth` is set on a face re-verification only.
-Errors: `402` `PaymentRequiredError`; `422` `ValidationError`; `400` `IDEMPOTENCY_KEY_INVALID` and `409` `IDEMPOTENCY_KEY_REUSED` (see *Auth / HMAC*); and, only when `reference_verification_id` is sent, the refusals under *Face re-verification*.
+Errors: `402` `PaymentRequiredError`; `422` `ValidationError`; `400` `BadRequestError` `IDEMPOTENCY_KEY_INVALID` and `409` `IDEMPOTENCY_KEY_REUSED` (see *Auth / HMAC*); and, only when `reference_verification_id` is sent, the refusals under *Face re-verification*.
 
 ### Face re-verification — `client.verifications.create(reference_verification_id: "…")`
 Confirms that the person is the one who passed an earlier ID verification. Create the session with `reference_verification_id`: the `id` of an **approved, document-based verification of the same workspace** (a KYC, or an age verification done with a document; not an age estimation by selfie, not another re-verification). The person opens `url` and takes a selfie with the workspace's liveness check; no document is asked for. The selfie is compared 1:1 with the face of the reference verification and decided automatically: `approved` when it is the same person, `declined` with reason `reference.face.mismatch` when it is not, `declined` with `reference.unavailable` when the reference was erased or reversed in the meantime. There is no manual review of a re-verification.
