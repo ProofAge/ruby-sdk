@@ -1,97 +1,9 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "base64"
 
-# The golden vectors are shared by every ProofAge SDK and by the API's own test suite.
+# The golden vectors are run by StandardTest (test/standard_test.rb).
 class SigningTest < Minitest::Test
-  EXPECTED_VERSION = 1
-
-  def setup
-    assert_equal EXPECTED_VERSION, vectors["version"],
-      "hmac-vectors.json changed version: review the vector changes and update EXPECTED_VERSION"
-  end
-
-  def secret
-    vectors["secret"]
-  end
-
-  def normalized_query(raw)
-    return "" if raw.nil?
-    ProofAge::Signing.query_string(URI.decode_www_form(raw).to_h)
-  end
-
-  def file_hashes(files)
-    files.map do |file|
-      content = file["content_base64"].unpack1("m")
-      digest = ProofAge::Signing.sha256_hex(content)
-      assert_equal file["sha256"], digest, "sha256 of #{file["filename"]}"
-      digest
-    end
-  end
-
-  def test_json_vectors
-    vectors["json"].each do |vector|
-      canonical = ProofAge::Signing.canonical_json(
-        vector["method"], vector["path"], normalized_query(vector["query"]), vector["body"], ""
-      )
-      assert_bytes_equal vector["canonical"], canonical, vector["name"]
-      assert_equal vector["expected"], ProofAge::Signing.hmac_hex(secret, canonical), vector["name"]
-    end
-  end
-
-  def test_multipart_vectors
-    vectors["multipart"].each do |vector|
-      canonical = ProofAge::Signing.canonical_multipart(
-        vector["method"], vector["path"], "", vector["fields"], file_hashes(vector["files"]), ""
-      )
-      assert_bytes_equal vector["canonical"], canonical, vector["name"]
-      assert_equal vector["expected"], ProofAge::Signing.hmac_hex(secret, canonical), vector["name"]
-    end
-  end
-
-  def test_timestamped_vectors
-    refute_empty vectors["timestamped"]
-    vectors["timestamped"].each do |vector|
-      timestamp = vector["timestamp"].to_s
-      canonical = case vector["form"]
-      when "json"
-        ProofAge::Signing.canonical_json(
-          vector["method"], vector["path"], normalized_query(vector["query"]), vector["body"], timestamp
-        )
-      when "multipart"
-        ProofAge::Signing.canonical_multipart(
-          vector["method"], vector["path"], "", vector["fields"], file_hashes(vector["files"]), timestamp
-        )
-      else
-        flunk "unknown form #{vector["form"].inspect}"
-      end
-      assert_bytes_equal vector["canonical"], canonical, vector["name"]
-      assert_equal vector["expected"], ProofAge::Signing.hmac_hex(secret, canonical), vector["name"]
-    end
-  end
-
-  def test_webhook_vectors
-    vectors["webhook"].each do |vector|
-      timestamp = vector["timestamp"]
-      assert_equal vector["expected"], ProofAge::Webhook.sign(vector["payload"], secret_key: secret, timestamp: timestamp),
-        vector["name"]
-      verify = ->(signature) do
-        ProofAge::Webhook.verify_signature!(
-          raw_body: vector["payload"], signature: signature, timestamp: timestamp.to_s, auth_client: "pk",
-          api_key: "pk", secret_key: secret, now: timestamp
-        )
-      end
-      assert verify.call(vector["expected"]), "#{vector["name"]}: raw-body signature refused"
-      next unless vector["expected_canonical"]
-
-      assert verify.call(vector["expected_canonical"]), "#{vector["name"]}: canonical signature refused"
-      canonical = ProofAge::CanonicalJSON.canonicalize(vector["payload"])
-      refute_nil canonical
-      refute_equal vector["payload"].b, canonical
-    end
-  end
-
   def test_raw_url_encode_matches_php_rawurlencode
     assert_equal "a%20b%2Bc%2Fd~-_.", ProofAge::Signing.raw_url_encode("a b+c/d~-_.")
     assert_equal "%C3%A9", ProofAge::Signing.raw_url_encode("é")

@@ -1,0 +1,177 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "base64"
+require "digest"
+require "json"
+
+# Runs the conformance fixtures of the ProofAge SDK standard (vendored under test/sdk-standard/
+# by scripts/sync.rb). One test per case; a case of a kind the runner does not know fails.
+class StandardTest < Minitest::Test
+  STANDARD = File.expand_path("sdk-standard", __dir__)
+  MANIFEST = JSON.parse(File.binread(File.join(STANDARD, "manifest.json")))
+  FIXTURE_FILES = MANIFEST["files"].select { |_, entry| entry.key?("kinds") }.keys.freeze
+
+  def self.fixture(name)
+    JSON.parse(File.binread(File.join(STANDARD, "fixtures", "#{name}.json")).force_encoding(Encoding::UTF_8))
+  end
+
+  # Every case of every fixture file, as [file_name, file_data, case].
+  def self.all_cases
+    FIXTURE_FILES.flat_map do |path|
+      name = File.basename(path, ".json")
+      data = fixture(name)
+      cases = (name == "hmac-vectors") ? data.values_at("json", "multipart", "timestamped", "webhook").flatten(1) : data.fetch("cases")
+      cases.map { |kase| [name, data, kase] }
+    end
+  end
+
+  # The dispatch table: kind => the instance method that runs a case of that kind.
+  RUNNERS = {
+    "hmac.request" => :run_hmac_request,
+    "hmac.multipart" => :run_hmac_multipart,
+    "hmac.timestamped" => :run_hmac_timestamped,
+    "hmac.webhook" => :run_hmac_webhook
+  }
+  # Kinds whose runner a later task writes (removed in the last task).
+  PENDING = %w[
+    webhook.verify webhook.sign error.response error.transport retry.sequence pagination.iterate path.segment
+  ].freeze
+
+  def run_case(file, kase)
+    kind = kase["kind"]
+    if RUNNERS.key?(kind)
+      send(RUNNERS.fetch(kind), file, kase)
+    elsif PENDING.include?(kind)
+      skip "runner pending: #{kind}"
+    else
+      flunk "unknown fixture kind #{kind.inspect} (case #{kase["name"].inspect})"
+    end
+  end
+
+  seen = {}
+  all_cases.each do |file_name, file, kase|
+    base = "test_case_#{file_name.tr("-", "_")}_#{kase["name"].gsub(/\W+/, "_")}"
+    base = "#{base}_#{seen[base] += 1}" if seen.key?(base)
+    seen[base] ||= 1
+    define_method(base) { run_case(file, kase) }
+  end
+
+  # --- integrity -------------------------------------------------------------------------
+
+  def test_vendored_files_match_the_manifest
+    MANIFEST["files"].each do |path, entry|
+      assert_equal entry["sha256"], Digest::SHA256.hexdigest(File.binread(File.join(STANDARD, path))), path
+    end
+    on_disk = %w[fixtures schemas shared].flat_map { |dir| Dir.children(File.join(STANDARD, dir)).map { |f| "#{dir}/#{f}" } }
+    assert_equal MANIFEST["files"].keys.sort, on_disk.sort, "vendored files and the manifest list the same paths"
+  end
+
+  def test_the_manifest_is_valid
+    assert_equal %w[files standard], MANIFEST.keys.sort
+    assert_match(/\A[0-9]+\z/, MANIFEST["standard"])
+    MANIFEST["files"].each do |path, entry|
+      assert_match(%r{\A(fixtures|schemas|shared)/[A-Za-z0-9._-]+\z}, path)
+      assert_match(/\A[0-9a-f]{64}\z/, entry["sha256"], path)
+      assert_empty entry.keys - %w[sha256 kinds], path
+    end
+  end
+
+  def test_the_vendored_standard_is_version_1
+    assert_equal "1", MANIFEST["standard"]
+  end
+
+  def test_every_fixture_file_is_the_schema_version_this_runner_reads
+    FIXTURE_FILES.each do |path|
+      assert_equal 1, self.class.fixture(File.basename(path, ".json"))["version"], "#{path} changed version: review the fixture changes"
+    end
+  end
+
+  def test_every_case_kind_is_listed_in_the_manifest
+    listed = MANIFEST["files"].values.flat_map { |entry| entry["kinds"] || [] }
+    self.class.all_cases.each { |_, _, kase| assert_includes listed, kase["kind"], kase["name"] }
+  end
+
+  def test_every_kind_has_a_runner_or_is_pending
+    kinds = MANIFEST["files"].values.flat_map { |entry| entry["kinds"] || [] }.uniq.sort
+    assert_equal kinds, (RUNNERS.keys | PENDING).sort
+    assert_empty RUNNERS.keys & PENDING
+  end
+
+  def test_an_unknown_kind_fails
+    error = assert_raises(Minitest::Assertion) { run_case({}, {"kind" => "x.unknown-kind", "name" => "unknown kind"}) }
+    refute_kind_of Minitest::Skip, error
+    assert_includes error.message, "unknown fixture kind \"x.unknown-kind\""
+  end
+
+  def test_gitattributes_pin_the_bytes
+    attributes = File.read(File.expand_path("../.gitattributes", __dir__)).lines.map(&:strip)
+    ["test/sdk-standard/** -text", "AGENTS.md text eol=lf", "lib/proofage/facts.rb text eol=lf"].each do |line|
+      assert_includes attributes, line
+    end
+  end
+
+  # --- hmac.* ----------------------------------------------------------------------------
+
+  def normalized_query(raw)
+    return "" if raw.nil?
+    ProofAge::Signing.query_string(URI.decode_www_form(raw).to_h)
+  end
+
+  def file_hashes(files)
+    files.map do |file|
+      digest = ProofAge::Signing.sha256_hex(file["content_base64"].unpack1("m"))
+      assert_equal file["sha256"], digest, "sha256 of #{file["filename"]}"
+      digest
+    end
+  end
+
+  def assert_signed(file, kase, canonical)
+    assert_bytes_equal kase["canonical"], canonical, kase["name"]
+    assert_equal kase["expected"], ProofAge::Signing.hmac_hex(file["secret"], canonical), kase["name"]
+  end
+
+  def run_hmac_request(file, kase)
+    canonical = ProofAge::Signing.canonical_json(kase["method"], kase["path"], normalized_query(kase["query"]), kase["body"], "")
+    assert_signed(file, kase, canonical)
+  end
+
+  def run_hmac_multipart(file, kase)
+    canonical = ProofAge::Signing.canonical_multipart(kase["method"], kase["path"], "", kase["fields"], file_hashes(kase["files"]), "")
+    assert_signed(file, kase, canonical)
+  end
+
+  def run_hmac_timestamped(file, kase)
+    timestamp = kase["timestamp"].to_s
+    canonical = case kase["form"]
+    when "json"
+      ProofAge::Signing.canonical_json(kase["method"], kase["path"], normalized_query(kase["query"]), kase["body"], timestamp)
+    when "multipart"
+      ProofAge::Signing.canonical_multipart(kase["method"], kase["path"], "", kase["fields"], file_hashes(kase["files"]), timestamp)
+    else
+      flunk "unknown form #{kase["form"].inspect}"
+    end
+    assert canonical.b.start_with?("#{timestamp}.".b), "the canonical string starts with the timestamp"
+    assert_signed(file, kase, canonical)
+  end
+
+  def run_hmac_webhook(file, kase)
+    secret = file["secret"]
+    timestamp = kase["timestamp"]
+    assert_equal kase["expected"], ProofAge::Webhook.sign(kase["payload"], secret_key: secret, timestamp: timestamp), kase["name"]
+    verify = ->(signature) do
+      ProofAge::Webhook.verify_signature!(
+        raw_body: kase["payload"], signature: signature, timestamp: timestamp.to_s, auth_client: "pk",
+        api_key: "pk", secret_key: secret, now: timestamp
+      )
+    end
+    assert verify.call(kase["expected"]), "#{kase["name"]}: raw-body signature refused"
+    return unless kase["expected_canonical"]
+
+    assert verify.call(kase["expected_canonical"]), "#{kase["name"]}: canonical signature refused"
+    canonical = ProofAge::CanonicalJSON.canonicalize(kase["payload"])
+    refute_nil canonical
+    refute_equal kase["payload"].b, canonical
+    assert_equal kase["expected_canonical"], ProofAge::Webhook.sign(canonical, secret_key: secret, timestamp: timestamp)
+  end
+end

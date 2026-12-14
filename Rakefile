@@ -21,22 +21,18 @@ task :standard do
   sh "bundle", "exec", "standardrb"
 end
 
-desc "Refresh openapi.json from https://docs.proofage.net/openapi.json, or from PROOFAGE_OPENAPI_SRC (a URL or a path)"
+desc "Refresh openapi.json (PROOFAGE_OPENAPI_SRC) and vendor the SDK standard (PROOFAGE_STANDARD_SRC)"
 task :sync_spec do
-  require "net/http"
-  require "uri"
-  require "json"
-  source = ENV["PROOFAGE_OPENAPI_SRC"].to_s.empty? ? "https://docs.proofage.net/openapi.json" : ENV["PROOFAGE_OPENAPI_SRC"]
-  body = if source.match?(%r{\Ahttps?://}i)
-    response = Net::HTTP.get_response(URI(source))
-    abort "could not fetch #{source}: HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
-    response.body
-  else
-    File.binread(source)
-  end
-  JSON.parse(body)
-  File.binwrite(File.expand_path("openapi.json", __dir__), body)
-  puts "openapi.json refreshed from #{source}"
+  require_relative "scripts/sync"
+  ProofAgeSync.run_sync
+rescue ArgumentError, RuntimeError => e
+  abort e.message
+end
+
+desc "Print every difference between the bundled spec and standard and the live ones; fail if any"
+task :drift do
+  require_relative "scripts/sync"
+  abort "drift found" unless ProofAgeSync.run_check.zero?
 end
 
 task default: [:test, :standard]

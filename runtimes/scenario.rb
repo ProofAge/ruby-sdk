@@ -5,7 +5,7 @@
 #
 #   PROOFAGE_BASE_URL  the stand-in (or its TLS front)     PROOFAGE_API_KEY / PROOFAGE_SECRET_KEY
 #   SCENARIO_TARGET    the label printed in the result
-#   VECTORS            path of hmac-vectors.json (default: ../test/fixtures next to this file)
+#   VECTORS            path of hmac-vectors.json (default: ../test/sdk-standard/fixtures next to this file)
 require_relative "lib/harness"
 require "proofage"
 require "tmpdir"
@@ -20,7 +20,7 @@ Harness.note(:secure_compare, ProofAge::Webhook.secure_compare_backend)
 Harness.note(:adapter, client.instance_variable_get(:@adapter).class.name)
 
 # --- golden vectors ------------------------------------------------------------------------
-vectors_path = ENV["VECTORS"] || File.expand_path("../test/fixtures/hmac-vectors.json", __dir__)
+vectors_path = ENV["VECTORS"] || File.expand_path("../test/sdk-standard/fixtures/hmac-vectors.json", __dir__)
 if File.file?(vectors_path)
   vectors = JSON.parse(File.read(vectors_path))
   Harness.check("json vectors") do

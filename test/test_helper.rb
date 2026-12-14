@@ -24,7 +24,7 @@ require "proofage"
 module TestSupport
   API_KEY = "pk_test_unit_0123456789"
   SECRET = "sk_test_unit_secret_0123456789"
-  FIXTURES = File.expand_path("fixtures", __dir__)
+  STANDARD_DIR = File.expand_path("sdk-standard", __dir__)
 
   # A clock the tests move by hand; the sleeper advances it, so retries see time pass.
   class FakeClock
@@ -116,7 +116,7 @@ module TestSupport
   end
 
   def vectors
-    @vectors ||= JSON.parse(File.read(File.join(FIXTURES, "hmac-vectors.json")))
+    @vectors ||= JSON.parse(File.read(File.join(STANDARD_DIR, "fixtures", "hmac-vectors.json")))
   end
 
   # Compares as bytes: the canonical strings are binary.

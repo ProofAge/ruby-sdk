@@ -271,7 +271,7 @@ for lv in 3.3 3.4; do
   image="public.ecr.aws/lambda/ruby:$lv"
   task="$WORK/task-$lv"
   rm -rf "$task" && mkdir -p "$task/lib" && cp "$RT/scenario.rb" "$task/" && cp "$RT/lib/harness.rb" "$task/lib/" &&
-    cp "$ROOT/test/fixtures/hmac-vectors.json" "$task/" &&
+    cp "$ROOT/test/sdk-standard/fixtures/hmac-vectors.json" "$task/" &&
     cat >"$task/lambda_function.rb" <<'RUBY'
 require "rbconfig"
 require "open3"
