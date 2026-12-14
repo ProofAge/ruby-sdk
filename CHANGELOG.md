@@ -8,17 +8,21 @@ All notable changes to the ProofAge Ruby SDK are listed here. The format follows
 
 ### Added
 
-- `ProofAge::Reason`: every published reason code with its outcome and scope, generated from the API spec;
-  `Reason.lookup` and `reason_info` on `Verification` and `WebhookEvent`.
+- `ProofAge::Reason`: every published reason code with its outcome and scope, generated from the API spec, with
+  `ReasonOutcome` and `ReasonScope`; `Reason.lookup` and `reason_info` on `Verification` and `WebhookEvent`.
 - `final?`, `approved?` and `needs_resubmission?` on `Verification`, `WebhookEvent` and `VerificationStatus`;
   `VerificationStatus::FINAL`, `FILTERABLE` and `SUBSCRIBABLE`.
-- `verifications.each`: a block or an `Enumerator` over every page.
+- `verifications.each`: a block or an `Enumerator` over every page; it stops with a `ProofAge::Error` on a cursor it
+  has already seen.
 - `ProofAge::Testing.signed_webhook` (`require "proofage/testing"`): a signed webhook for tests.
 - `retry_after_cap:` (and `PROOFAGE_RETRY_AFTER_CAP`) sets the longest `Retry-After` a call waits for (60 s as before).
 - `BadRequestError` (400), a subclass of `APIError`.
 
 ### Changed
 
+- A 400 is now a `BadRequestError` (it was a plain `APIError`); `rescue ProofAge::APIError` still catches it.
+- A download whose connection is cut before its `Content-Length` is read is now an error (`TransportError`); before,
+  Net::HTTP returned the partial body as if it were complete.
 - `WebhookEvent#event` is `"status.updated"` when the body has no `event` (or a null one); it is no longer nil.
   `event["event"]` still shows what was received.
 - A 429 without `Retry-After` is retried with the backoff whatever its error code; only `REAUTH_RATE_LIMITED` is

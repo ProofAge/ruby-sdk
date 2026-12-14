@@ -96,7 +96,7 @@ Every keyword falls back to its environment variable, then to the default.
 | `timeout:` | `PROOFAGE_TIMEOUT` | `30` | Seconds. **The environment value is in seconds too.** It bounds each socket wait, see below |
 | `retry_attempts:` | `PROOFAGE_RETRY_ATTEMPTS` | `3` | `1` means no retries |
 | `retry_delay:` | `PROOFAGE_RETRY_DELAY` | `1.0` | Linear backoff (delay × attempt). The keyword is in **seconds**, the environment value in **milliseconds**; `0` means no delay |
-| `retry_after_cap:` | `PROOFAGE_RETRY_AFTER_CAP` | `60` | Seconds: the longest `Retry-After` a call waits for (see below); `0` never waits |
+| `retry_after_cap:` | `PROOFAGE_RETRY_AFTER_CAP` | `60` | Seconds (the environment value a whole number): the longest `Retry-After` a call waits for (see below); `0` never waits |
 | `adapter:` | | owned Net::HTTP adapter | See "Adapters" |
 | `sdk_tokens:` | | `[]` | `"name/version"` tokens of a package that wraps this SDK, sent in `X-ProofAge-Sdk` |
 | `user_agent:` | | `ProofAge-Ruby/<version> (Ruby <ver>; <engine>)` | Printable ASCII |
@@ -139,7 +139,7 @@ The SDK retries only where a repeat cannot duplicate work on the server:
 - Net::HTTP silently resends an idempotent-looking request (a `DELETE` included) once on a dropped keep-alive
   connection. The SDK turns that off, so it alone decides what is sent twice.
 - A `429` waits for `Retry-After` (seconds or an HTTP date) when it is at most `retry_after_cap:` (60 s by default; also
-  `PROOFAGE_RETRY_AFTER_CAP`), else it is raised at once with `retry_after` set. A `429` without `Retry-After` waits
+  `PROOFAGE_RETRY_AFTER_CAP`, a whole number of seconds), else it is raised at once with `retry_after` set. A `429` without `Retry-After` waits
   `retry_delay × attempt`. `REAUTH_RATE_LIMITED` clears over 24 hours and is raised at once with no wait. In a request
   or a job with a short timeout, lower the cap (`0` never waits) or rescue `RateLimitError` and use `retry_after`.
 - If your server's clock is more than 5 minutes off, the API answers `401 TIMESTAMP_OUT_OF_RANGE`; the SDK learns the
