@@ -44,6 +44,18 @@ module ProofAge
         end
       end
 
+      # Extends a Net::HTTP::Persistent object: every connection it hands out refuses a body that
+      # ends before its Content-Length. (The config block runs more than once; +extend+ is idempotent.)
+      module StrictEof
+        def connection_for(uri)
+          super do |connection|
+            connection.http.ignore_eof = false
+            yield connection
+          end
+        end
+      end
+      private_constant :StrictEof
+
       # @param adapter [Symbol] the Faraday adapter, such as +:net_http+ or +:net_http_persistent+
       # @param adapter_options [Hash] options for that adapter (+pool_size:+ and so on)
       # @param proxy [String, Hash, nil] a Faraday proxy option; default the environment's
@@ -149,12 +161,7 @@ module ProofAge
       # to the connections it makes, so for it the setting is made on each connection it hands out.
       def configure_eof(http)
         if http.respond_to?(:connection_for)
-          http.define_singleton_method(:connection_for) do |uri, &block|
-            super(uri) do |connection|
-              connection.http.ignore_eof = false
-              block.call(connection)
-            end
-          end
+          http.extend(StrictEof)
         elsif http.respond_to?(:ignore_eof=)
           http.ignore_eof = false
         end
