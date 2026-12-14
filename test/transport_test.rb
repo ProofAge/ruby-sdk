@@ -340,6 +340,29 @@ class TransportTest < Minitest::Test
     response(401, {"error" => {"code" => "TIMESTAMP_OUT_OF_RANGE"}}, "date" => (@clock.call + ahead).httpdate)
   end
 
+  def test_an_uncounted_replay_resend_does_not_use_up_an_attempt
+    replayed = response(401, {"error" => {"code" => "REPLAYED_REQUEST"}})
+    busy = rate_limited(1)
+    adapter = FakeAdapter.new(replayed, busy, busy, response(200))
+    client(adapter).verifications.submit("v1")
+    assert_equal 4, adapter.requests.size, "one uncounted resend plus the default 3 attempts"
+  end
+
+  def test_an_uncounted_clock_skew_resend_does_not_use_up_an_attempt
+    busy = rate_limited(1)
+    adapter = FakeAdapter.new(skew_answer, busy, busy, response(200, OK_OBJECT))
+    client(adapter).workspace.get
+    assert_equal 4, adapter.requests.size, "one uncounted resend plus the default 3 attempts"
+  end
+
+  def test_both_uncounted_resends_together_leave_the_attempts_whole
+    replayed = response(401, {"error" => {"code" => "REPLAYED_REQUEST"}})
+    busy = rate_limited(1)
+    adapter = FakeAdapter.new(replayed, skew_answer, busy, busy, response(200))
+    client(adapter).verifications.submit("v1")
+    assert_equal 5, adapter.requests.size
+  end
+
   def test_clock_skew_is_learned_from_the_date_header_resent_once_and_reused
     adapter = FakeAdapter.new(skew_answer, response(200, OK_OBJECT), response(200, OK_OBJECT))
     c = client(adapter, retry_attempts: 1)
