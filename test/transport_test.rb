@@ -553,6 +553,53 @@ class TransportTest < Minitest::Test
     assert_equal "https://api.proofage.net/v1/verifications/v1/media/m1", request.url
   end
 
+  def test_a_failure_while_the_download_stream_is_read_is_the_network_kind_with_its_cause
+    reset = ProofAge::HTTP::Error.new("connection reset")
+    adapter = ->(_request, &block) {
+      block.call("part")
+      raise reset
+    }
+    chunks = []
+    error = assert_raises(ProofAge::TransportError) { client(adapter).verifications.download_media("v1", "m1") { |c| chunks << c } }
+    assert_equal ["part"], chunks
+    assert_same reset, error.cause
+    slow = ProofAge::HTTP::TimeoutError.new("slow")
+    adapter = ->(_request, &block) {
+      block.call("part")
+      raise slow
+    }
+    error = assert_raises(ProofAge::TimeoutError) { client(adapter).verifications.download_media("v1", "m1") { |_c| nil } }
+    assert_same slow, error.cause
+  end
+
+  def test_an_exception_raised_by_the_callers_block_is_not_wrapped
+    adapter = ->(_request, &block) { block.call("part") && response(200) }
+    error = assert_raises(ArgumentError) do
+      client(adapter).verifications.download_media("v1", "m1") { |_chunk| raise ArgumentError, "mine" }
+    end
+    assert_equal "mine", error.message
+  end
+
+  def test_a_connection_dropped_mid_body_by_a_real_server_is_the_network_kind
+    require "socket"
+    server = TCPServer.new("127.0.0.1", 0)
+    thread = Thread.new do
+      socket = server.accept
+      while (line = socket.gets) && line != "\r\n"; end
+      socket.write("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 100\r\n\r\nabc")
+      socket.close
+    end
+    c = ProofAge::Client.new(api_key: "pk", secret_key: "sk", base_url: "http://127.0.0.1:#{server.addr[1]}", retry_attempts: 1)
+    chunks = []
+    error = assert_raises(ProofAge::TransportError) { c.verifications.download_media("v1", "m1") { |chunk| chunks << chunk } }
+    assert_equal "abc", chunks.join
+    refute_nil error.cause
+  ensure
+    thread&.join(5)
+    server&.close
+    c&.close
+  end
+
   def test_a_download_transport_error_is_not_retried
     adapter = FakeAdapter.new(connect_error, response(200, "BYTES"))
     assert_raises(ProofAge::TransportError) { client(adapter).verifications.download_media("v1", "m1") }

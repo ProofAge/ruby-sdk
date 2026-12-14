@@ -185,6 +185,9 @@ module ProofAge
         end
         http.use_ssl = (uri.scheme == "https")
         http.max_retries = 0
+        # By default Net::HTTP takes a body that ends before its Content-Length for a complete
+        # one; a truncated download must be an error.
+        http.ignore_eof = false
         http.open_timeout = request.open_timeout
         http.read_timeout = request.read_timeout
         http.write_timeout = request.write_timeout
