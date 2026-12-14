@@ -5,7 +5,7 @@ module ProofAge
   # webhook helpers. The secret key is never stored in an instance variable: it lives only in
   # a signing closure, so +instance_values+, +as_json+, YAML and Marshal never see it.
   class Configuration
-    attr_accessor :api_key, :base_url, :version, :timeout, :retry_attempts, :retry_delay, :adapter, :sdk_tokens,
+    attr_accessor :api_key, :base_url, :version, :timeout, :retry_attempts, :retry_delay, :retry_after_cap, :adapter, :sdk_tokens,
       :user_agent, :clock
 
     def initialize
@@ -26,7 +26,7 @@ module ProofAge
     def client_options
       {
         api_key: api_key, signer: secret_signer, base_url: base_url, version: version, timeout: timeout,
-        retry_attempts: retry_attempts, retry_delay: retry_delay, adapter: adapter, sdk_tokens: sdk_tokens,
+        retry_attempts: retry_attempts, retry_delay: retry_delay, retry_after_cap: retry_after_cap, adapter: adapter, sdk_tokens: sdk_tokens,
         user_agent: user_agent, clock: clock
       }
     end

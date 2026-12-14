@@ -13,8 +13,6 @@ module ProofAge
   #
   # @api private
   class Transport
-    # The longest Retry-After a call waits for; a longer one is raised at once.
-    MAX_RETRY_AFTER = 60.0
     # Added to a wait for the next second, because a timer can wake early.
     SECOND_WAIT_MARGIN = 0.05
     # How much of a JSON or error answer is read.
@@ -28,6 +26,7 @@ module ProofAge
     CODE_TIMESTAMP_OUT_OF_RANGE = "TIMESTAMP_OUT_OF_RANGE"
     CODE_REPLAYED_REQUEST = "REPLAYED_REQUEST"
     CODE_RATE_LIMIT = "RATE_LIMIT"
+    CODE_REAUTH_RATE_LIMITED = "REAUTH_RATE_LIMITED"
 
     # One prepared request: everything but the timestamp and signature, which are made per
     # attempt. +endpoint+ is relative to /{version}/ with its path segments already escaped,
@@ -45,8 +44,10 @@ module ProofAge
     # @param signer [#call] +->(message) { hex_hmac }+
     # @param sleeper [#call] +->(seconds) { ... }+, replaced by tests
     # @param clock [#call] returns a Time
+    # @param retry_after_cap [Numeric] the longest Retry-After (seconds) a call waits for; a
+    #   longer one is raised at once
     def initialize(api_key:, signer:, base_url:, version:, timeout:, retry_attempts:, retry_delay:, adapter:,
-      sdk_header:, user_agent:, clock:, sleeper:)
+      sdk_header:, user_agent:, clock:, sleeper:, retry_after_cap: Client::DEFAULT_RETRY_AFTER_CAP)
       @api_key = api_key
       @signer = signer
       @base_url = base_url
@@ -54,6 +55,7 @@ module ProofAge
       @timeout = timeout.to_f
       @retry_attempts = retry_attempts
       @retry_delay = retry_delay.to_f
+      @retry_after_cap = retry_after_cap.to_f
       @adapter = adapter
       @sdk_header = sdk_header
       @user_agent = user_agent
@@ -238,6 +240,8 @@ module ProofAge
 
     def api_error(call, response, retry_after)
       status = response.status
+      # A 429 that clears over 24 hours carries no wait, whatever a proxy added.
+      retry_after = nil if status == 429 && ErrorBody.parse(response.body).code == CODE_REAUTH_RATE_LIMITED
       redirect = status >= 300 && status < 400
       message = if redirect
         "unexpected redirect (HTTP #{status}) to #{response.headers["location"].to_s.inspect}: " \
@@ -264,7 +268,7 @@ module ProofAge
     # the server's clock and is resent once. Neither resend counts against retry_attempts.
     #
     # Every attempt is stamped and signed anew. A 429 waits for its Retry-After when it is at
-    # most 60 s (a longer one is raised at once), else for the linear backoff;
+    # most +retry_after_cap+ (a longer one is raised at once), else for the linear backoff;
     # REAUTH_RATE_LIMITED is raised at once, as waiting does not clear it.
     def send_call(call)
       max = [@retry_attempts, 1].max
@@ -329,7 +333,7 @@ module ProofAge
         in_progress = !call.idempotency_key.nil? && response.status == 409 && code == CODE_IDEMPOTENCY_IN_PROGRESS
         retry_after = (response.status == 429 || in_progress) ? parse_retry_after(response.headers) : nil
 
-        if in_progress && !last && (retry_after.nil? || retry_after <= MAX_RETRY_AFTER)
+        if in_progress && !last && (retry_after.nil? || retry_after <= @retry_after_cap)
           @sleeper.call(retry_after || backoff)
           attempt += 1
           next
@@ -351,11 +355,11 @@ module ProofAge
     end
 
     # Whether a 429 is worth repeating. One that names Retry-After is, when the wait is within
-    # the cap. Without it, only the per-minute limiter's RATE_LIMIT (or a body that names no
-    # code) is: a code such as REAUTH_RATE_LIMITED clears over 24 hours.
+    # the cap; one that does not is, with the backoff. REAUTH_RATE_LIMITED clears over 24 hours,
+    # so it never is.
     def retryable_429?(retry_after, code)
-      return retry_after <= MAX_RETRY_AFTER if retry_after
-      code.nil? || code.empty? || code == CODE_RATE_LIMIT
+      return false if code == CODE_REAUTH_RATE_LIMITED
+      retry_after.nil? || retry_after <= @retry_after_cap
     end
 
     def decode(call, response, expect)

@@ -22,6 +22,8 @@ module ProofAge
     DEFAULT_TIMEOUT = 30
     DEFAULT_RETRY_ATTEMPTS = 3
     DEFAULT_RETRY_DELAY = 1.0
+    # The longest Retry-After, in seconds, a call waits for.
+    DEFAULT_RETRY_AFTER_CAP = 60.0
 
     # @return [Resources::Workspace]
     attr_reader :workspace
@@ -45,6 +47,11 @@ module ProofAge
     #   default 3. 1 means no retries.
     # @param retry_delay [Numeric, nil] the base of the linear backoff in seconds (delay x
     #   attempt); env +PROOFAGE_RETRY_DELAY+ (milliseconds); default 1.0. 0 means no delay.
+    # @param retry_after_cap [Numeric, nil] the longest +Retry-After+ in seconds a call waits for
+    #   (a 429, or a 409 +IDEMPOTENCY_KEY_IN_PROGRESS+); a longer one is raised at once as the
+    #   error, carrying the wait in +retry_after+. Env +PROOFAGE_RETRY_AFTER_CAP+ (seconds);
+    #   default 60. 0 never waits. In code that serves a request, or in a job with a short
+    #   timeout, lower it or rescue {RateLimitError}.
     # @param adapter [#call, nil] an HTTP adapter (see {HTTP}); default a {HTTP::NetHTTPAdapter}
     #   the client owns. A supplied adapter is the caller's responsibility, in a forked child too.
     # @param sdk_tokens [Array<String>] +name/version+ tokens of packages that wrap this SDK,
@@ -56,7 +63,7 @@ module ProofAge
     # @raise [ConfigurationError] for a missing key, an invalid +base_url+, a bad +sdk_tokens+
     #   entry or +user_agent+, and an environment number that does not parse
     def initialize(api_key: nil, secret_key: nil, base_url: nil, version: nil, timeout: nil, retry_attempts: nil,
-      retry_delay: nil, adapter: nil, sdk_tokens: [], user_agent: nil, clock: nil, sleeper: nil, signer: nil)
+      retry_delay: nil, retry_after_cap: nil, adapter: nil, sdk_tokens: [], user_agent: nil, clock: nil, sleeper: nil, signer: nil)
       @api_key = first_present(api_key, ENV["PROOFAGE_API_KEY"])
       raise ConfigurationError, "the API key is required: set PROOFAGE_API_KEY or pass api_key:" unless @api_key
       signer ||= begin
@@ -75,7 +82,7 @@ module ProofAge
       @transport = Transport.new(
         api_key: @api_key, signer: signer, base_url: @base_url, version: @version,
         timeout: resolve_timeout(timeout), retry_attempts: resolve_attempts(retry_attempts),
-        retry_delay: resolve_delay(retry_delay), adapter: @adapter, sdk_header: sdk_header, user_agent: ua,
+        retry_delay: resolve_delay(retry_delay), retry_after_cap: resolve_retry_after_cap(retry_after_cap), adapter: @adapter, sdk_header: sdk_header, user_agent: ua,
         clock: clock || -> { Time.now }, sleeper: sleeper || ->(seconds) { sleep(seconds) if seconds > 0 }
       )
       @workspace = Resources::Workspace.new(@transport)
@@ -215,6 +222,26 @@ module ProofAge
         raise ConfigurationError, "invalid retry_delay: must be a number of seconds, 0 or more"
       end
       value
+    end
+
+    def resolve_retry_after_cap(value)
+      if value.nil?
+        env = ENV["PROOFAGE_RETRY_AFTER_CAP"].to_s.strip
+        return DEFAULT_RETRY_AFTER_CAP if env.empty?
+        number = begin
+          Float(env)
+        rescue ArgumentError
+          raise ConfigurationError, "invalid PROOFAGE_RETRY_AFTER_CAP: expected a number of seconds, 0 or more"
+        end
+        unless number.finite? && number >= 0
+          raise ConfigurationError, "invalid PROOFAGE_RETRY_AFTER_CAP: expected a number of seconds, 0 or more"
+        end
+        return number
+      end
+      unless value.is_a?(Numeric) && !value.is_a?(Complex) && value.to_f.finite? && value.to_f >= 0
+        raise ConfigurationError, "invalid retry_after_cap: must be a number of seconds, 0 or more"
+      end
+      value.to_f
     end
 
     def parse_env_integer(text, name, expectation)

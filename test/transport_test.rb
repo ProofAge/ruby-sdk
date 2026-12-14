@@ -253,6 +253,87 @@ class TransportTest < Minitest::Test
     assert_equal 1, adapter.requests.size
   end
 
+  def rate_limited(retry_after = nil)
+    response(429, {"error" => {"code" => "RATE_LIMIT"}}, retry_after ? {"retry-after" => retry_after.to_s} : {})
+  end
+
+  def test_the_cap_defaults_to_60_seconds
+    assert_equal 60.0, ProofAge::Client::DEFAULT_RETRY_AFTER_CAP
+    adapter = FakeAdapter.new(rate_limited(60), response(200, OK_OBJECT))
+    client(adapter).workspace.get
+    assert_equal [60.0], @clock.sleeps
+    adapter = FakeAdapter.new(rate_limited(61), response(200, OK_OBJECT))
+    assert_raises(ProofAge::RateLimitError) { client(adapter).workspace.get }
+  end
+
+  def test_cap_validation
+    [-1, Float::NAN, Float::INFINITY, "60", nil.to_a, Complex(1, 1)].each do |bad|
+      assert_raises(ProofAge::ConfigurationError, bad.inspect) { client(FakeAdapter.new, retry_after_cap: bad) }
+    end
+    [0, 5, 2.5].each { |ok| client(FakeAdapter.new, retry_after_cap: ok) }
+  end
+
+  def test_the_cap_is_read_from_the_environment
+    with_env("PROOFAGE_RETRY_AFTER_CAP" => "5") do
+      adapter = FakeAdapter.new(rate_limited(10))
+      error = assert_raises(ProofAge::RateLimitError) { client(adapter).workspace.get }
+      assert_equal 10.0, error.retry_after
+      adapter = FakeAdapter.new(rate_limited(10), response(200, OK_OBJECT))
+      client(adapter, retry_after_cap: 20).workspace.get
+      assert_equal [10.0], @clock.sleeps
+    end
+    ["soon", "-3", "NaN", "Infinity"].each do |bad|
+      with_env("PROOFAGE_RETRY_AFTER_CAP" => bad) do
+        assert_raises(ProofAge::ConfigurationError, bad) { client(FakeAdapter.new) }
+      end
+    end
+  end
+
+  def test_a_lower_cap_raises_a_429_sooner
+    adapter = FakeAdapter.new(rate_limited(10), response(200, OK_OBJECT))
+    error = assert_raises(ProofAge::RateLimitError) { client(adapter, retry_after_cap: 5).workspace.get }
+    assert_equal 10.0, error.retry_after
+    assert_equal 1, adapter.requests.size
+    assert_empty @clock.sleeps
+  end
+
+  def test_the_cap_also_bounds_a_key_in_progress
+    slow = response(409, {"error" => {"code" => "IDEMPOTENCY_KEY_IN_PROGRESS"}}, "retry-after" => "61")
+    adapter = FakeAdapter.new(slow, response(201, verification_json))
+    error = assert_raises(ProofAge::ConflictError) { client(adapter).verifications.create }
+    assert_equal 61.0, error.retry_after
+    assert_equal 1, adapter.requests.size
+    short = response(409, {"error" => {"code" => "IDEMPOTENCY_KEY_IN_PROGRESS"}}, "retry-after" => "6")
+    adapter = FakeAdapter.new(short, response(201, verification_json))
+    assert_raises(ProofAge::ConflictError) { client(adapter, retry_after_cap: 5).verifications.create }
+    assert_equal 1, adapter.requests.size
+  end
+
+  def test_a_cap_of_zero_never_waits
+    adapter = FakeAdapter.new(rate_limited(1), response(200, OK_OBJECT))
+    assert_raises(ProofAge::RateLimitError) { client(adapter, retry_after_cap: 0).workspace.get }
+    assert_equal 1, adapter.requests.size
+    assert_empty @clock.sleeps
+  end
+
+  def test_a_429_without_retry_after_is_retried_with_backoff_whatever_its_code_but_reauth_rate_limited
+    odd = response(429, {"error" => {"code" => "SOMETHING_ELSE"}})
+    [[:workspace, :get], [:verifications, :submit]].each do |resource, method|
+      adapter = FakeAdapter.new(odd, response(200, OK_OBJECT))
+      args = (method == :submit) ? ["v1"] : []
+      client(adapter).public_send(resource).public_send(method, *args)
+      assert_equal 2, adapter.requests.size, "#{resource}.#{method}"
+    end
+  end
+
+  def test_reauth_rate_limited_is_raised_at_once_without_a_wait_even_with_retry_after
+    answer = response(429, {"error" => {"code" => "REAUTH_RATE_LIMITED"}}, "retry-after" => "3")
+    adapter = FakeAdapter.new(answer, response(200, OK_OBJECT))
+    error = assert_raises(ProofAge::RateLimitError) { client(adapter).workspace.get }
+    assert_nil error.retry_after
+    assert_equal 1, adapter.requests.size
+  end
+
   # --- clock skew and replays ------------------------------------------------------------
 
   def skew_answer(ahead: 600)

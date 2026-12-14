@@ -9,6 +9,10 @@ require "json"
 # by scripts/sync.rb). One test per case; a case of a kind the runner does not know fails.
 class StandardTest < Minitest::Test
   STANDARD = File.expand_path("sdk-standard", __dir__)
+  # The fixed values of the standard's fixtures.
+  FIXTURE_SECRET = "vector-secret-2026"
+  FIXTURE_API_KEY = "vector-api-key-2026"
+  FIXTURE_CLOCK = 1_795_049_078
   MANIFEST = JSON.parse(File.binread(File.join(STANDARD, "manifest.json")))
   FIXTURE_FILES = MANIFEST["files"].select { |_, entry| entry.key?("kinds") }.keys.freeze
 
@@ -35,11 +39,13 @@ class StandardTest < Minitest::Test
     "error.response" => :run_error_response,
     "error.transport" => :run_error_transport,
     "webhook.verify" => :run_webhook_verify,
-    "webhook.sign" => :run_webhook_sign
+    "webhook.sign" => :run_webhook_sign,
+    "retry.sequence" => :run_retry_sequence,
+    "path.segment" => :run_path_segment
   }
   # Kinds whose runner a later task writes (removed in the last task).
   PENDING = %w[
-    retry.sequence pagination.iterate path.segment
+    pagination.iterate
   ].freeze
 
   def run_case(file, kase)
@@ -282,5 +288,147 @@ class StandardTest < Minitest::Test
     kase["delivery_id"] ? assert_equal(kase["delivery_id"], delivery) : refute_empty(delivery.to_s)
     event = ProofAge::Webhook.verify!(hook.body, hook.headers, api_key: file["api_key"], secret_key: file["secret"], tolerance: file["tolerance"], now: kase["timestamp"])
     assert_equal delivery, event.delivery_id
+  end
+
+  # --- retry.sequence and path.segment ---------------------------------------------------
+
+  def call_operation(client, operation, args, idempotency_key: nil)
+    case operation
+    when "getVerification" then client.verifications.get(args["verification"])
+    when "createVerification" then client.verifications.create(idempotency_key: idempotency_key)
+    when "submitVerification" then client.verifications.submit(args["verification"])
+    when "deleteWebhookSubscription" then client.webhook_subscriptions.delete(args["subscription"])
+    when "erasePersonalData" then client.verifications.erase_personal_data(args["verification"], reason_code: "test_data")
+    when "downloadVerificationMedia" then client.verifications.download_media(args["verification"], args["media"])
+    else flunk "no call for operation #{operation.inspect}"
+    end
+  end
+
+  def http_response(spec)
+    body = spec["body"].to_s
+    ProofAge::HTTP::Response.new(status: spec["status"], headers: spec["headers"] || {}, body: body.empty? ? nil : body.b)
+  end
+
+  def scripted_answer(step, operation)
+    if step.key?("response")
+      http_response(step["response"])
+    elsif step["success"]
+      http_response(operation["success"])
+    elsif step["transport"] == "not_sent"
+      ProofAge::HTTP::ConnectError.new("connection refused")
+    elsif step["transport"] == "sent"
+      ProofAge::HTTP::TimeoutError.new("timed out")
+    else
+      flunk "unknown step #{step.inspect}"
+    end
+  end
+
+  # Whether the answer makes the SDK resend once without it counting as an attempt; +used+
+  # holds the resends already spent in this call.
+  def uncounted_resend?(step, method, used)
+    answer = step["response"]
+    return false unless answer && answer["status"] == 401
+    code = ProofAge::ErrorBody.parse(answer["body"]).code
+    if code == "REPLAYED_REQUEST" && method != "GET" && !used[:replay]
+      used[:replay] = true
+    elsif code == "TIMESTAMP_OUT_OF_RANGE" && answer["headers"].to_h.keys.any? { |name| name.casecmp?("date") } && !used[:skew]
+      used[:skew] = true
+    else
+      false
+    end
+  end
+
+  def run_retry_sequence(file, kase)
+    operation = file["operations"].fetch(kase["operation"])
+    config = file["defaults"].merge(kase["config"] || {})
+    clock = FakeClock.new(Time.at(FIXTURE_CLOCK))
+    inner = FakeAdapter.new(*kase["steps"].map { |step| scripted_answer(step, operation) })
+    marks = []
+    adapter = ->(request, &block) {
+      marks << clock.sleeps.size
+      inner.call(request, &block)
+    }
+    client = ProofAge::Client.new(
+      api_key: FIXTURE_API_KEY, secret_key: FIXTURE_SECRET, adapter: adapter, clock: clock.to_proc, sleeper: clock.sleeper,
+      retry_attempts: config["max_attempts"], retry_after_cap: config["retry_after_cap"]
+    )
+    expect = kase["expect"]
+    outcome = expect["outcome"]
+    if outcome["result"] == "success"
+      call_operation(client, kase["operation"], operation["args"], idempotency_key: kase["idempotency_key"])
+    else
+      error = assert_raises(ProofAge::Error) do
+        call_operation(client, kase["operation"], operation["args"], idempotency_key: kase["idempotency_key"])
+      end
+      assert_error_kind(error, outcome)
+    end
+
+    requests = inner.requests
+    assert_equal expect["attempts"], requests.size, "requests made"
+    assert_waits(expect["waits"], clock, marks, kase["steps"], operation["method"])
+    assert_signed_afresh(requests)
+    assert_idempotency_keys(requests, operation["keyed"], kase["idempotency_key"])
+  end
+
+  # The recorded wait of a gap is the sum of every sleep between two requests; the gap after an
+  # answer that starts an uncounted resend is not compared.
+  def assert_waits(expected, clock, marks, steps, method)
+    used = {}
+    recorded = []
+    (1...marks.size).each do |index|
+      gap = clock.sleeps[marks[index - 1]...marks[index]].sum
+      recorded << gap unless uncounted_resend?(steps[index - 1], method, used)
+    end
+    assert_equal expected.size, recorded.size, "counted gaps: #{recorded.inspect}"
+    expected.zip(recorded).each_with_index do |(want, got), index|
+      if want == "backoff"
+        assert_operator got, :>, 0, "wait #{index} is a backoff"
+      elsif method == "GET"
+        assert_in_delta want, got, 0.001, "wait #{index}"
+      else
+        assert_operator got, :>=, want - 0.001, "wait #{index}"
+        assert_operator got, :<=, want + 1.1, "wait #{index}"
+      end
+    end
+  end
+
+  def assert_signed_afresh(requests)
+    previous = 0
+    requests.each do |request|
+      refute_nil request.headers["X-HMAC-Signature"]
+      timestamp = request.headers["X-Timestamp"].to_i
+      assert_operator timestamp, :>, previous, "each attempt is signed again with a later timestamp"
+      previous = timestamp
+    end
+  end
+
+  def assert_idempotency_keys(requests, keyed, supplied)
+    keys = requests.map { |request| request.headers["Idempotency-Key"] }
+    if keyed
+      assert_equal 1, keys.uniq.size, "one key on every attempt"
+      refute_nil keys.first
+      assert_equal supplied, keys.first if supplied
+    else
+      assert_equal [nil], keys.uniq
+    end
+  end
+
+  def run_path_segment(file, kase)
+    adapter = FakeAdapter.new { response(200, {}) }
+    client = ProofAge::Client.new(api_key: FIXTURE_API_KEY, secret_key: file["secret"], adapter: adapter, retry_attempts: 1)
+    expect = kase["expect"]
+    if expect["rejected"]
+      assert_raises(ArgumentError) { call_operation(client, kase["operation"], kase["args"]) }
+      assert_empty adapter.requests, "nothing is sent for a refused id"
+      return
+    end
+
+    call_operation(client, kase["operation"], kase["args"])
+    assert_equal 1, adapter.requests.size
+    request = adapter.requests.first
+    path = request.url.sub(%r{\Ahttps?://[^/]+}, "")
+    assert_equal expect["path"], path
+    canonical = "#{request.headers["X-Timestamp"]}.#{request.verb}#{path}"
+    assert_equal OpenSSL::HMAC.hexdigest("SHA256", file["secret"], canonical), request.headers["X-HMAC-Signature"]
   end
 end

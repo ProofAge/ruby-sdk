@@ -307,4 +307,16 @@ class ClientTest < Minitest::Test
     assert_equal "IDEMPOTENCY_KEY_INVALID", error.code
     assert_equal 400, error.status
   end
+
+  def test_the_global_configuration_passes_the_cap
+    ProofAge.configure do |c|
+      c.api_key = "pk"
+      c.secret_key = "sk"
+      c.retry_after_cap = 5
+      c.adapter = FakeAdapter.new(response(429, {"error" => {"code" => "RATE_LIMIT"}}, "retry-after" => "10"))
+    end
+    error = assert_raises(ProofAge::RateLimitError) { ProofAge.client.workspace.get }
+    assert_equal 10.0, error.retry_after
+    assert_equal 1, ProofAge.configuration.adapter.requests.size
+  end
 end
