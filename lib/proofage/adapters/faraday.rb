@@ -144,11 +144,30 @@ module ProofAge
         end
       end
 
+      # A body that ends before its Content-Length is an error, not a complete answer. Net::HTTP
+      # has +ignore_eof+ on by default. Net::HTTP::Persistent only applies a truthy +ignore_eof+
+      # to the connections it makes, so for it the setting is made on each connection it hands out.
+      def configure_eof(http)
+        if http.respond_to?(:connection_for)
+          http.define_singleton_method(:connection_for) do |uri, &block|
+            super(uri) do |connection|
+              connection.http.ignore_eof = false
+              block.call(connection)
+            end
+          end
+        elsif http.respond_to?(:ignore_eof=)
+          http.ignore_eof = false
+        end
+      end
+
       # Builds the connection and its middleware app at once, under the mutex. Faraday builds the
       # app lazily (`RackBuilder#app` is `@app ||= ...`), so threads sharing a fresh connection
       # would race to build it; TruffleRuby 40.1 crashed with an internal error in that race.
       def build_connection
-        no_retry = ->(http) { http.max_retries = 0 if http.respond_to?(:max_retries=) }
+        no_retry = lambda do |http|
+          http.max_retries = 0 if http.respond_to?(:max_retries=)
+          configure_eof(http)
+        end
         connection = ::Faraday.new(proxy: @proxy, ssl: @ssl) do |faraday|
           if @adapter_options.empty?
             faraday.adapter(@adapter_name, &no_retry)

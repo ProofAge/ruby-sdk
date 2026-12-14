@@ -176,4 +176,40 @@ class FaradayAdapterTest < Minitest::Test
     connection = ProofAge::Adapters::Faraday.new.send(:connection)
     assert_empty connection.builder.handlers
   end
+
+  # A server that promises 100 bytes, sends 3 and closes the connection.
+  def truncating_server
+    require "socket"
+    server = TCPServer.new("127.0.0.1", 0)
+    thread = Thread.new do
+      socket = server.accept
+      while (line = socket.gets) && line != "\r\n"; end
+      socket.write("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 100\r\n\r\nabc")
+      socket.close
+    end
+    yield "http://127.0.0.1:#{server.addr[1]}"
+  ensure
+    thread&.join(5)
+    server&.close
+  end
+
+  def test_a_body_cut_short_below_its_content_length_is_a_transport_error
+    [:net_http, :net_http_persistent].each do |name|
+      begin
+        require "faraday/net_http_persistent" if name == :net_http_persistent
+      rescue LoadError
+        next
+      end
+      truncating_server do |origin|
+        adapter = ProofAge::Adapters::Faraday.new(adapter: name)
+        error = assert_raises(ProofAge::HTTP::Error, name.to_s) { adapter.call(request(url: "#{origin}/v1/x")) }
+        refute_nil error.cause, name.to_s
+      end
+      truncating_server do |origin|
+        c = ProofAge::Client.new(api_key: "pk", secret_key: "sk", base_url: origin, retry_attempts: 1,
+          adapter: ProofAge::Adapters::Faraday.new(adapter: name))
+        assert_raises(ProofAge::TransportError, name.to_s) { c.verifications.download_media("v1", "m1") { |_chunk| nil } }
+      end
+    end
+  end
 end

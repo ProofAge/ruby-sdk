@@ -21,8 +21,9 @@ All notable changes to the ProofAge Ruby SDK are listed here. The format follows
 ### Changed
 
 - A 400 is now a `BadRequestError` (it was a plain `APIError`); `rescue ProofAge::APIError` still catches it.
-- A download whose connection is cut before its `Content-Length` is read is now an error (`TransportError`); before,
-  Net::HTTP returned the partial body as if it were complete.
+- On both bundled adapters (Net::HTTP and Faraday), a response body that ends before its `Content-Length` is now an
+  error for every call, not only downloads: it is a `TransportError` (retried on a GET). Before, Net::HTTP returned the
+  partial body as if it were complete, so a truncated JSON answer was an `UnexpectedResponseError`.
 - `WebhookEvent#event` is `"status.updated"` when the body has no `event` (or a null one); it is no longer nil.
   `event["event"]` still shows what was received.
 - A 429 without `Retry-After` is retried with the backoff whatever its error code; only `REAUTH_RATE_LIMITED` is

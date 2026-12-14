@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "securerandom"
+require "set"
 
 module ProofAge
   module Resources
@@ -77,7 +78,8 @@ module ProofAge
       def each(status: nil, external_id: nil, limit: nil, cursor: nil)
         return enum_for(:each, status: status, external_id: external_id, limit: limit, cursor: cursor) unless block_given?
 
-        seen = cursor.nil? ? [] : [cursor]
+        seen = Set.new
+        seen << cursor unless cursor.nil?
         loop do
           page = list(status: status, external_id: external_id, limit: limit, cursor: cursor)
           page.data.to_a.each { |verification| yield verification }
