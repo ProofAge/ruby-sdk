@@ -282,7 +282,7 @@ class TransportTest < Minitest::Test
       client(adapter, retry_after_cap: 20).workspace.get
       assert_equal [10.0], @clock.sleeps
     end
-    ["soon", "-3", "NaN", "Infinity"].each do |bad|
+    ["soon", "-3", "NaN", "Infinity", "2.5", "1e2", "0x10"].each do |bad|
       with_env("PROOFAGE_RETRY_AFTER_CAP" => bad) do
         assert_raises(ProofAge::ConfigurationError, bad) { client(FakeAdapter.new) }
       end

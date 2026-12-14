@@ -42,8 +42,11 @@ module ProofAgeFacts
     value.upcase.tr(".", "_")
   end
 
-  def unique_names(values, what)
+  # +reserved+ are the constants the generated module defines itself.
+  def unique_names(values, what, reserved = [])
     names = values.map { |value| constant_name(value, what) }
+    clash = names.find { |name| reserved.include?(name) }
+    raise ArgumentError, "the #{what} #{clash.downcase.inspect} would replace the module's own constant #{clash}" if clash
     duplicate = names.tally.find { |_, count| count > 1 }
     raise ArgumentError, "two #{what}s give the constant #{duplicate.first}" if duplicate
     names
@@ -55,7 +58,7 @@ module ProofAgeFacts
 
   def render_statuses(statuses)
     values = statuses.map { |status| status.fetch("value") }
-    names = unique_names(values, "status")
+    names = unique_names(values, "status", %w[ALL FINAL FILTERABLE SUBSCRIBABLE])
     out = +"  # The status of a verification, with what the API says about each.\n"
     out << "  # An unknown value stays a plain String: compare with these constants and handle the default case.\n"
     out << "  module VerificationStatus\n"
@@ -101,7 +104,7 @@ module ProofAgeFacts
 
   def render_outcomes(reasons)
     outcomes = reasons.map { |reason| reason.fetch("outcome") }.uniq
-    names = unique_names(outcomes, "outcome")
+    names = unique_names(outcomes, "outcome", %w[ALL])
     out = +"  # What a reason leads to: a decline, or a request to submit again.\n  module ReasonOutcome\n"
     outcomes.zip(names).each { |value, name| out << "    #{name} = #{value.inspect}\n" }
     out << "    ALL = [#{names.join(", ")}].freeze\n  end\n"
@@ -109,7 +112,7 @@ module ProofAgeFacts
 
   def render_scopes(reasons)
     scopes = reasons.map { |reason| reason.fetch("scope") }.uniq
-    names = unique_names(scopes, "scope")
+    names = unique_names(scopes, "scope", %w[ALL])
     out = +"  # The part of the check a reason comes from.\n  module ReasonScope\n"
     scopes.zip(names).each { |value, name| out << "    #{name} = #{value.inspect}\n" }
     out << "    ALL = [\n      #{list(names, "      ")}\n    ].freeze\n  end\n"
@@ -117,7 +120,7 @@ module ProofAgeFacts
 
   def render_reasons(reasons)
     codes = reasons.map { |reason| reason.fetch("code") }
-    names = unique_names(codes, "reason code")
+    names = unique_names(codes, "reason code", %w[ALL INFO])
     out = +"  # Every reason code the API publishes, with its outcome and scope. +reason+ on a verification or a\n"
     out << "  # webhook stays the String received: a retired code, a code added later, or no code at all is\n"
     out << "  # not an error; {Reason.lookup} answers nil for it.\n"

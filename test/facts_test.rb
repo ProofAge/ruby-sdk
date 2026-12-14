@@ -94,6 +94,19 @@ class FactsTest < Minitest::Test
     assert_raises(ArgumentError) { ProofAgeFacts.render("x-proofage" => bad_status) }
   end
 
+  def test_render_refuses_a_value_that_would_replace_a_list_constant
+    base = {"statuses" => [], "reasons" => []}
+    %w[all final filterable subscribable].each do |value|
+      status = {"value" => value, "final" => false, "filterable" => false, "subscribable" => false}
+      assert_raises(ArgumentError, value) { ProofAgeFacts.render("x-proofage" => base.merge("statuses" => [status])) }
+    end
+    {"code" => "all", "scope" => "all", "outcome" => "all"}.each_key do |key|
+      reason = {"code" => "a.b", "outcome" => "declined", "scope" => "a"}.merge(key => "all")
+      assert_raises(ArgumentError, key) { ProofAgeFacts.render("x-proofage" => base.merge("reasons" => [reason])) }
+    end
+    assert_raises(ArgumentError) { ProofAgeFacts.render("x-proofage" => base.merge("reasons" => [{"code" => "info", "outcome" => "declined", "scope" => "a"}])) }
+  end
+
   def test_filters_pass_an_unknown_status_through
     adapter = FakeAdapter.new(response(200, {"data" => [], "next_cursor" => nil}), response(201, {"id" => "s1"}))
     client = build_client(adapter)

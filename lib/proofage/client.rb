@@ -49,7 +49,7 @@ module ProofAge
     #   attempt); env +PROOFAGE_RETRY_DELAY+ (milliseconds); default 1.0. 0 means no delay.
     # @param retry_after_cap [Numeric, nil] the longest +Retry-After+ in seconds a call waits for
     #   (a 429, or a 409 +IDEMPOTENCY_KEY_IN_PROGRESS+); a longer one is raised at once as the
-    #   error, carrying the wait in +retry_after+. Env +PROOFAGE_RETRY_AFTER_CAP+ (seconds);
+    #   error, carrying the wait in +retry_after+. Env +PROOFAGE_RETRY_AFTER_CAP+ (a whole number of seconds);
     #   default 60. 0 never waits. In code that serves a request, or in a job with a short
     #   timeout, lower it or rescue {RateLimitError}.
     # @param adapter [#call, nil] an HTTP adapter (see {HTTP}); default a {HTTP::NetHTTPAdapter}
@@ -228,15 +228,10 @@ module ProofAge
       if value.nil?
         env = ENV["PROOFAGE_RETRY_AFTER_CAP"].to_s.strip
         return DEFAULT_RETRY_AFTER_CAP if env.empty?
-        number = begin
-          Float(env)
-        rescue ArgumentError
-          raise ConfigurationError, "invalid PROOFAGE_RETRY_AFTER_CAP: expected a number of seconds, 0 or more"
+        unless env.match?(/\A[0-9]+\z/)
+          raise ConfigurationError, "invalid PROOFAGE_RETRY_AFTER_CAP: expected a whole number of seconds, 0 or more"
         end
-        unless number.finite? && number >= 0
-          raise ConfigurationError, "invalid PROOFAGE_RETRY_AFTER_CAP: expected a number of seconds, 0 or more"
-        end
-        return number
+        return env.to_i.to_f
       end
       unless value.is_a?(Numeric) && !value.is_a?(Complex) && value.to_f.finite? && value.to_f >= 0
         raise ConfigurationError, "invalid retry_after_cap: must be a number of seconds, 0 or more"
