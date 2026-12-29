@@ -33,7 +33,8 @@ module ProofAge
     field :status
     field :external_id
     field :external_metadata
-    # A reason code, only on resubmission_requested and declined; otherwise nil.
+    # A reason code, only on resubmission_requested, declined and a review caused by expected
+    # details; otherwise nil.
     field :reason
     field :timestamp
     # As {Resources::Verifications#document} returns it, without media; nil on a body sent
@@ -42,6 +43,9 @@ module ProofAge
     field :document
     # Only on a face re-verification; its document fields are all null.
     field :reauth
+    # Only on a verification created with expected details. A delivery without document data
+    # keeps each +result+ and has no +expected+ or +document+.
+    field :expected_details, ExpectedDetails
     # Only on data.updated: the names of what the correction changed (document.fields keys, or
     # type, issuing_country, issuing_subdivision), no values.
     field :changed_fields

@@ -89,7 +89,8 @@ module ProofAge
   module ReasonOutcome
     DECLINED = "declined"
     RESUBMISSION = "resubmission"
-    ALL = [DECLINED, RESUBMISSION].freeze
+    REVIEW = "review"
+    ALL = [DECLINED, RESUBMISSION, REVIEW].freeze
   end
 
   # The part of the check a reason comes from.
@@ -100,6 +101,7 @@ module ProofAge
     DOCUMENT_BACK = "document.back"
     DOCUMENT = "document"
     VERIFICATION = "verification"
+    EXPECTED_DETAILS = "expected_details"
     REFERENCE = "reference"
     ALL = [
       AML,
@@ -108,6 +110,7 @@ module ProofAge
       DOCUMENT_BACK,
       DOCUMENT,
       VERIFICATION,
+      EXPECTED_DETAILS,
       REFERENCE
     ].freeze
   end
@@ -149,6 +152,9 @@ module ProofAge
     DOCUMENT_CHECKS_NOT_PROVIDED = "document.checks.not_provided"
     DOCUMENT_BIRTH_DATE_CONFLICT = "document.birth_date.conflict"
     DOCUMENT_EXPIRED = "document.expired"
+    EXPECTED_DETAILS_NAME_MISMATCH = "expected_details.name.mismatch"
+    EXPECTED_DETAILS_DATE_OF_BIRTH_MISMATCH = "expected_details.date_of_birth.mismatch"
+    EXPECTED_DETAILS_NOT_COMPARED = "expected_details.not_compared"
     VERIFICATION_ATTEMPTS_EXHAUSTED = "verification.attempts.exhausted"
     SELFIE_FACE_NOT_CLEAR = "selfie.face.not_clear"
     SELFIE_FACE_OCCLUDED = "selfie.face.occluded"
@@ -200,6 +206,9 @@ module ProofAge
       DOCUMENT_CHECKS_NOT_PROVIDED => Info.new(code: DOCUMENT_CHECKS_NOT_PROVIDED, outcome: "declined", scope: "document"),
       DOCUMENT_BIRTH_DATE_CONFLICT => Info.new(code: DOCUMENT_BIRTH_DATE_CONFLICT, outcome: "resubmission", scope: "document"),
       DOCUMENT_EXPIRED => Info.new(code: DOCUMENT_EXPIRED, outcome: "resubmission", scope: "document"),
+      EXPECTED_DETAILS_NAME_MISMATCH => Info.new(code: EXPECTED_DETAILS_NAME_MISMATCH, outcome: "review", scope: "expected_details"),
+      EXPECTED_DETAILS_DATE_OF_BIRTH_MISMATCH => Info.new(code: EXPECTED_DETAILS_DATE_OF_BIRTH_MISMATCH, outcome: "review", scope: "expected_details"),
+      EXPECTED_DETAILS_NOT_COMPARED => Info.new(code: EXPECTED_DETAILS_NOT_COMPARED, outcome: "review", scope: "expected_details"),
       VERIFICATION_ATTEMPTS_EXHAUSTED => Info.new(code: VERIFICATION_ATTEMPTS_EXHAUSTED, outcome: "declined", scope: "verification"),
       SELFIE_FACE_NOT_CLEAR => Info.new(code: SELFIE_FACE_NOT_CLEAR, outcome: "resubmission", scope: "selfie"),
       SELFIE_FACE_OCCLUDED => Info.new(code: SELFIE_FACE_OCCLUDED, outcome: "resubmission", scope: "selfie"),

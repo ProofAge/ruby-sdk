@@ -1,6 +1,6 @@
 # ProofAge Ruby SDK — identity and age verification for Ruby
 
-Implements ProofAge SDK standard v1 (https://github.com/ProofAge/sdk-standard/tree/v1).
+Implements ProofAge SDK standard v2 (https://github.com/ProofAge/sdk-standard/tree/v2).
 
 **Platform:** https://proofage.net | **Docs:** https://docs.proofage.net | **Gem:** https://rubygems.org/gems/proofage
 
@@ -207,6 +207,25 @@ In a test workspace, decide a verification without a person going through it. Th
 client.verifications.set_test_outcome(created.id, status: ProofAge::TestOutcome::APPROVED,
   document: {first_name: "Erika", date_of_birth: "2010-01-31"})
 ```
+
+## Expected details
+
+On an Identity (KYC) workspace, send the name and date of birth you expect and ProofAge compares
+them with the ID document ([guide](https://docs.proofage.net/integration/expected-details)):
+
+```ruby
+created = client.verifications.create(
+  external_id: "student-4821",
+  expected_details: {first_name: "Ada", last_name: "Lovelace", date_of_birth: "1998-04-03"}
+)
+
+# later, or from the webhook event
+details = client.verifications.get(created.id).expected_details
+details&.result # "match", "partial", "mismatch", "not_compared" or nil
+```
+
+By default a mismatch leaves a live verification in `review` with a `reason`, for your team to
+decide: act on the webhook.
 
 ## Uploading and downloading media
 
@@ -430,7 +449,7 @@ gem build proofage.gemspec
 
 The tests run every request through an independent stand-in API (`test/stand-in/stand-in.mjs`, a second implementation of
 the canonical request in Node) that rebuilds the canonical string from the raw request target, through the default
-adapter and through Faraday, and through the conformance fixtures of ProofAge SDK standard v1 under `test/sdk-standard/` (the golden HMAC vectors
+adapter and through Faraday, and through the conformance fixtures of ProofAge SDK standard v2 under `test/sdk-standard/` (the golden HMAC vectors
 among them), which every ProofAge SDK shares.
 
 ### Release notes for maintainers

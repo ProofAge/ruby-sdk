@@ -33,13 +33,18 @@ module ProofAge
       #   takes a selfie only, it is compared with the face of that verification and decided on
       #   the spot. Not billed, and taken in the hosted page the returned URL opens. The response
       #   and the webhooks carry a +reauth+ object.
+      # @param expected_details [Hash, nil] the name and date of birth you expect, compared with the
+      #   ID document: +first_name+ with +last_name+, or +full_name+; +date_of_birth+ (YYYY-MM-DD)
+      #   alone or with either. Identity (KYC) workspaces only. A refusal raises 401
+      #   MISSING_SIGNATURE (the SDK always signs) or a {ValidationError}.
       # @param idempotency_key [String, nil] 1 to 255 printable ASCII characters (0x21 to 0x7E)
       # @return [CreatedVerification]
       def create(callback_url: nil, external_id: nil, external_metadata: nil, metadata: nil,
-        reference_verification_id: nil, idempotency_key: nil)
+        reference_verification_id: nil, expected_details: nil, idempotency_key: nil)
         body = {
           callback_url: callback_url, external_id: external_id, external_metadata: external_metadata,
-          metadata: metadata, reference_verification_id: reference_verification_id
+          metadata: metadata, reference_verification_id: reference_verification_id,
+          expected_details: expected_details
         }
         call = @transport.json_call("POST", "verifications", body: body,
           idempotency_key: idempotency_key || SecureRandom.uuid)
@@ -296,7 +301,9 @@ module ProofAge
       #   (YYYY-MM-DD), +gender+ (a {DocumentGender} value), +place_of_birth+, +address+ and
       #   +document_number+. An age workspace takes only +type+, +issuing_country+,
       #   +issuing_subdivision+, +first_name+, +last_name+, +date_of_birth+ and
-      #   +document_number+. Not allowed with +review+, or in a check that reads no document.
+      #   +document_number+. Not allowed in a check that reads no document,
+      #   and with +review+ only when the verification has expected details and the document would
+      #   send it to review (a rehearsed mismatch).
       # @return [Verification]
       def set_test_outcome(id, status:, reason: nil, document: nil)
         call = @transport.json_call("POST", "verifications/#{verification_id(id)}/test-outcome",

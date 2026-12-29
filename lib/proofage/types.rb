@@ -182,6 +182,41 @@ module ProofAge
     field :reference_verified_at, :time
   end
 
+  # How an expected value compares with the document. +PARTIAL+ is approved: one of two
+  # surnames, or an initial.
+  module ExpectedDetailsResult
+    MATCH = "match"
+    PARTIAL = "partial"
+    MISMATCH = "mismatch"
+    NOT_COMPARED = "not_compared"
+    ALL = [MATCH, PARTIAL, MISMATCH, NOT_COMPARED].freeze
+  end
+
+  # One compared field of {ExpectedDetails}.
+  class ExpectedDetailsField < Model
+    # An ExpectedDetailsResult value; nil until a document has been compared.
+    field :result
+    # The value you sent; nil after erasure and in a webhook without document data.
+    field :expected
+    # What the document says; nil until compared, after erasure and without document data.
+    field :document
+  end
+
+  # One entry for each field you sent; the others are nil.
+  class ExpectedDetailsFields < Model
+    field :first_name, ExpectedDetailsField
+    field :last_name, ExpectedDetailsField
+    field :full_name, ExpectedDetailsField
+    field :date_of_birth, ExpectedDetailsField
+  end
+
+  # The comparison of the expected details with the document.
+  class ExpectedDetails < Model
+    # The worst of the fields, an ExpectedDetailsResult value; nil until a document is compared.
+    field :result
+    field :fields, ExpectedDetailsFields
+  end
+
   # The answer of +verifications.get+ (GET /v1/verifications/{id}).
   class Verification < Model
     include StatusReading
@@ -194,8 +229,8 @@ module ProofAge
     field :redirect_url
     # A VerificationStatus value.
     field :status
-    # A reason code, only on resubmission_requested and declined; the String received, whether
-    # or not this SDK knows it (see {#reason_info}).
+    # A reason code, only on resubmission_requested, declined and a review caused by expected
+    # details; the String received, whether or not this SDK knows it (see {#reason_info}).
     field :reason
     field :duplicate_check, DuplicateCheck
     # nil until the verification's personal data is erased.
@@ -205,6 +240,9 @@ module ProofAge
     field :updated_at, :time
     # Only on a face re-verification (created with +reference_verification_id+).
     field :reauth, Reauth
+    # Only on a verification created with +expected_details+. +get+ and +set_test_outcome+
+    # carry it; +create+, +list+, +each+ and +erase_personal_data+ leave it nil.
+    field :expected_details, ExpectedDetails
   end
 
   # The answer of +verifications.create+ (POST /v1/verifications): the verification and the

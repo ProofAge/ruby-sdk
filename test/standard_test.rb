@@ -83,8 +83,8 @@ class StandardTest < Minitest::Test
     end
   end
 
-  def test_the_vendored_standard_is_version_1
-    assert_equal "1", MANIFEST["standard"]
+  def test_the_vendored_standard_is_version_2
+    assert_equal "2", MANIFEST["standard"]
   end
 
   def test_every_fixture_file_is_the_schema_version_this_runner_reads

@@ -4,6 +4,24 @@ All notable changes to the ProofAge Ruby SDK are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/) (the SDK stays on `0.x` until its surface is settled).
 
+## Unreleased
+
+Implements ProofAge SDK standard v2.
+
+### Added
+
+- `expected_details:` on `verifications.create`, the name and date of birth you expect (Identity (KYC)
+  workspaces), and `expected_details` on `Verification` and `WebhookEvent`, how they compare with the
+  document (`ExpectedDetails`, `ExpectedDetailsResult`).
+- The reason codes `expected_details.name.mismatch`, `expected_details.date_of_birth.mismatch` and
+  `expected_details.not_compared`, `ReasonOutcome::REVIEW` and `ReasonScope::EXPECTED_DETAILS`.
+
+### Changed
+
+- `reason_info.outcome` can be `"review"`. Code that treats every outcome other than declined as a
+  request to try again must handle it.
+- A live verification created with expected details can stay in `review`, with a `reason`.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

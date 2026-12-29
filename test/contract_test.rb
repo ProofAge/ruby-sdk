@@ -151,7 +151,10 @@ class ContractTest < Minitest::Test
     OPERATIONS.each do |name, op|
       props = response_properties(op)
       next if props.empty? || op.response.nil?
-      assert_equal props, op.response.fields.keys.map(&:to_s).sort, "#{name}: response fields"
+      declared = op.response.fields.keys.map(&:to_s).sort
+      # Create and erase do not return the expected details; Verification declares them for get.
+      declared -= ["expected_details"] if %w[verifications.create verifications.erase_personal_data].include?(name)
+      assert_equal props, declared, "#{name}: response fields"
       checked << name
     end
     assert_equal %w[

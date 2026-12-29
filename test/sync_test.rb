@@ -9,7 +9,7 @@ require_relative "../scripts/sync"
 
 class SyncTest < Minitest::Test
   # Builds a small standard under +root+ and returns its manifest as a Hash.
-  def build_standard(root, files, standard: "1", hashes: {})
+  def build_standard(root, files, standard: "2", hashes: {})
     entries = {}
     files.each do |path, content|
       FileUtils.mkdir_p(File.dirname(File.join(root, path)))
@@ -56,7 +56,7 @@ class SyncTest < Minitest::Test
   def test_sync_refuses_a_path_outside_fixtures_and_shared
     ["../x.json", "/etc/x", "fixtures/sub/x.json", "other/x.json", "fixtures/..", "fixtures/."].each do |path|
       with_dirs do |source, destination|
-        manifest = {"standard" => "1", "files" => {path => {"sha256" => "0" * 64}}}
+        manifest = {"standard" => "2", "files" => {path => {"sha256" => "0" * 64}}}
         File.binwrite(File.join(source, "manifest.json"), JSON.generate(manifest))
         assert_raises(ArgumentError, path) { ProofAgeSync.sync_standard(source, destination) }
         assert_empty listing(destination), path
@@ -67,7 +67,7 @@ class SyncTest < Minitest::Test
 
   def test_sync_refuses_another_standard_version
     with_dirs do |source, destination|
-      build_standard(source, {"fixtures/a.json" => "{}"}, standard: "2")
+      build_standard(source, {"fixtures/a.json" => "{}"}, standard: "3")
       assert_raises(ArgumentError) { ProofAgeSync.sync_standard(source, destination) }
       assert_empty listing(destination)
     end
@@ -107,7 +107,7 @@ class SyncTest < Minitest::Test
       ProofAgeSync.sync_standard(source, destination)
       spec = File.join(source, "openapi.json")
       File.binwrite(spec, "{}")
-      assert_empty ProofAgeSync.check(spec_source: spec, standard_source: source, spec_path: spec, standard_dir: destination, latest_tag: "v1")
+      assert_empty ProofAgeSync.check(spec_source: spec, standard_source: source, spec_path: spec, standard_dir: destination, latest_tag: "v2")
       assert_empty ProofAgeSync.check(spec_source: spec, standard_source: nil, spec_path: spec, standard_dir: destination, latest_tag: nil)
     end
   end
@@ -118,9 +118,9 @@ class SyncTest < Minitest::Test
       ProofAgeSync.sync_standard(source, destination)
       spec = File.join(source, "openapi.json")
       File.binwrite(spec, "{}")
-      differences = ProofAgeSync.check(spec_source: spec, standard_source: source, spec_path: spec, standard_dir: destination, latest_tag: "v2")
+      differences = ProofAgeSync.check(spec_source: spec, standard_source: source, spec_path: spec, standard_dir: destination, latest_tag: "v3")
       assert_equal 1, differences.size
-      assert_includes differences.first, "v2"
+      assert_includes differences.first, "v3"
     end
   end
 
@@ -193,10 +193,10 @@ class SyncTest < Minitest::Test
 
   def test_the_manifest_kinds_must_be_an_array_of_non_empty_strings
     ["x", [1], [""], {"a" => 1}].each do |kinds|
-      manifest = {"standard" => "1", "files" => {"fixtures/a.json" => {"sha256" => "0" * 64, "kinds" => kinds}}}
+      manifest = {"standard" => "2", "files" => {"fixtures/a.json" => {"sha256" => "0" * 64, "kinds" => kinds}}}
       assert_raises(ArgumentError, kinds.inspect) { ProofAgeSync.parse_manifest(JSON.generate(manifest)) }
     end
-    ok = {"standard" => "1", "files" => {"fixtures/a.json" => {"sha256" => "0" * 64, "kinds" => ["k.one"]}}}
+    ok = {"standard" => "2", "files" => {"fixtures/a.json" => {"sha256" => "0" * 64, "kinds" => ["k.one"]}}}
     assert ProofAgeSync.parse_manifest(JSON.generate(ok))
   end
 end
