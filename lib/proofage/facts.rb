@@ -85,7 +85,7 @@ module ProofAge
     end
   end
 
-  # What a reason leads to: a decline, or a request to submit again.
+  # What a reason leads to: a decline, a request to submit again, or a review by your team.
   module ReasonOutcome
     DECLINED = "declined"
     RESUBMISSION = "resubmission"

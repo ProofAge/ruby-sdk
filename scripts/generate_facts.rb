@@ -105,7 +105,7 @@ module ProofAgeFacts
   def render_outcomes(reasons)
     outcomes = reasons.map { |reason| reason.fetch("outcome") }.uniq
     names = unique_names(outcomes, "outcome", %w[ALL])
-    out = +"  # What a reason leads to: a decline, or a request to submit again.\n  module ReasonOutcome\n"
+    out = +"  # What a reason leads to: a decline, a request to submit again, or a review by your team.\n  module ReasonOutcome\n"
     outcomes.zip(names).each { |value, name| out << "    #{name} = #{value.inspect}\n" }
     out << "    ALL = [#{names.join(", ")}].freeze\n  end\n"
   end
