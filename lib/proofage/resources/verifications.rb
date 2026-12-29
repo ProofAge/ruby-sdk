@@ -256,7 +256,7 @@ module ProofAge
       # stay; the returned verification carries an +erasure+ block, and {#document} then reads
       # nil fields and media without a URL. No webhook is sent.
       #
-      # Only approved, declined, abandoned and expired verifications can be erased: any other
+      # Only approved, declined, abandoned, expired and live review verifications can be erased: any other
       # status raises a {ValidationError} with code +VERIFICATION_NOT_FINAL+, and a missing or
       # unknown reason code, or +other+ without a +reason+, one with +VALIDATION_ERROR+. Calling
       # it again on an erased verification returns the verification again.
