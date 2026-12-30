@@ -4,6 +4,17 @@ All notable changes to the ProofAge Ruby SDK are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/) (the SDK stays on `0.x` until its surface is settled).
 
+## [0.5.0] - 2026-12-30
+
+### Added
+
+- `privacy_mode`, `private_discard_media` and `private_skip_device_signals` on `WorkspaceInfo` and
+  `Verification`: the workspace's privacy settings, and the ones a verification was created with. The two
+  options are `nil` in Protected mode.
+- `private_data_deleted_at` on `Verification`: when Private mode finished deleting the photos, video and
+  document data. It is `nil` until then, and always `nil` in Protected mode and when
+  `private_discard_media` is `false`.
+
 ## [0.4.0] - 2026-12-29
 
 Implements ProofAge SDK standard v2.
