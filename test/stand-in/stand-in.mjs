@@ -144,6 +144,7 @@ function verification(status, extra = {}) {
   return {
     id: VERIFICATION_ID, external_id: 'order-42', external_metadata: { plan: 'pro' }, redirect_url: null, status, reason: null,
     duplicate_check: { checked: true, duplicate_count: 0, duplicates: [] }, erasure: null,
+    privacy_mode: 'protected', private_discard_media: null, private_skip_device_signals: null, private_data_deleted_at: null,
     consent_accepted_at: '2026-12-06T10:00:00+00:00', created_at: '2026-12-06T09:59:00+00:00', updated_at: '2026-12-06T10:00:00+00:00',
     ...extra,
   };
@@ -161,7 +162,8 @@ function route(method, path, headers, rawBody, files, res) {
   if (is('GET', '/v1/workspace')) {
     return reply(res, 200, { id: 'ws_1', name: 'Stand-in', flow_type: 'age', mode: 'test', age_mode: 'threshold', age_threshold: 18,
       verification_type: 'age', redirect_url: null, webhook_url: 'https://example.com/hook', webhook_include_document_data: false,
-      allow_expired_documents: false, allow_duplicate_accounts: true });
+      allow_expired_documents: false, allow_duplicate_accounts: true,
+      privacy_mode: 'protected', private_discard_media: null, private_skip_device_signals: null });
   }
   if (is('GET', '/v1/consent')) return reply(res, 200, { id: 3, version: 3, text_sha256: 'ab'.repeat(32), url: 'https://proofage.net/consent/3' });
   if (is('POST', '/v1/verifications')) {

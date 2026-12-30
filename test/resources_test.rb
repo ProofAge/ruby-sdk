@@ -106,6 +106,26 @@ class ResourcesTest < Minitest::Test
     assert_equal v, ProofAge::Verification.new(v.to_h)
   end
 
+  def test_the_privacy_settings_and_the_deletion_date
+    private_mode = {"privacy_mode" => "private", "private_discard_media" => true, "private_skip_device_signals" => false}
+    protected_mode = {"privacy_mode" => "protected", "private_discard_media" => nil, "private_skip_device_signals" => nil}
+    settings = ->(model) { [model.privacy_mode, model.private_discard_media, model.private_skip_device_signals] }
+    c = client_with(
+      response(200, {"id" => "ws_1", **private_mode}),
+      response(200, {"id" => "ws_1", **protected_mode}),
+      response(200, verification_json(private_mode.merge("private_data_deleted_at" => "2026-12-30T14:03:20+00:00"))),
+      response(200, verification_json(protected_mode.merge("private_data_deleted_at" => nil)))
+    )
+    assert_equal ["private", true, false], settings.call(c.workspace.get)
+    assert_equal ["protected", nil, nil], settings.call(c.workspace.get)
+    v = c.verifications.get(VID)
+    assert_equal ["private", true, false], settings.call(v)
+    assert_equal Time.new(2026, 12, 30, 14, 3, 20, "+00:00"), v.private_data_deleted_at
+    v = c.verifications.get(VID)
+    assert_equal ["protected", nil, nil], settings.call(v)
+    assert_nil v.private_data_deleted_at
+  end
+
   def test_an_unparseable_timestamp_is_returned_as_the_string_received
     c = client_with(response(200, verification_json("created_at" => "yesterday-ish", "updated_at" => 12)))
     v = c.verifications.get(VID)

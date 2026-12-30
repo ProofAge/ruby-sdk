@@ -134,6 +134,14 @@ module ProofAge
     field :webhook_include_document_data
     field :allow_expired_documents
     field :allow_duplicate_accounts
+    # "private" or "protected": how new verifications handle personal data. It is changed in the
+    # console or through the MCP server, not through the API.
+    field :privacy_mode
+    # Whether Private mode deletes photos, video and document data right after the decision; nil
+    # in Protected mode.
+    field :private_discard_media
+    # True when no device fingerprint, IP address or device data is collected; nil in Protected mode.
+    field :private_skip_device_signals
   end
 
   # The answer of +workspace.consent+ (GET /v1/consent). +id+ and +text_sha256+ are what
@@ -235,6 +243,17 @@ module ProofAge
     field :duplicate_check, DuplicateCheck
     # nil until the verification's personal data is erased.
     field :erasure, Erasure
+    # The workspace's privacy mode when the verification was created: "private" or "protected".
+    field :privacy_mode
+    # Whether Private mode deletes the photos, video and document data right after the decision;
+    # nil in Protected mode.
+    field :private_discard_media
+    # True when no device fingerprint, IP address or device data is collected; nil in Protected mode.
+    field :private_skip_device_signals
+    # When Private mode finished deleting the photos, video and document data, normally within a
+    # minute of the final status. nil until then, and always nil in Protected mode and when
+    # +private_discard_media+ is false.
+    field :private_data_deleted_at, :time
     field :consent_accepted_at, :time
     field :created_at, :time
     field :updated_at, :time
