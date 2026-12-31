@@ -117,8 +117,6 @@ module ProofAge
 
     DEFAULT_TOLERANCE = 300
     DEFAULT_MAX_BODY_BYTES = 1024 * 1024
-    # A body larger than this is verified against its raw bytes only, never re-encoded.
-    CANONICAL_FALLBACK_MAX_BYTES = 128 * 1024
 
     module_function
 
@@ -131,9 +129,8 @@ module ProofAge
     # 6. the auth client is not the API key: INVALID_AUTH_CLIENT;
     # 7. a timestamp that is not 1 to 12 digits: MISSING_TIMESTAMP;
     # 8. a timestamp further than +tolerance+ from the clock: TIMESTAMP_TOO_OLD;
-    # 9. the signature over "{timestamp}.{body}", first for the raw body and then for its
-    #    canonical JSON re-encoding (a body a proxy or framework re-encoded still verifies):
-    #    INVALID_SIGNATURE.
+    # 9. the signature over "{timestamp}.{body}", for the raw body only (a body that a proxy or
+    #    framework re-encoded is refused): INVALID_SIGNATURE.
     #
     # All answer 401 except CONFIGURATION_ERROR. Pass the body **exactly as received**.
     #
@@ -181,10 +178,6 @@ module ProofAge
 
       body = raw_body.to_s.b
       return true if signature_matches?(sig, signer, ts, body)
-      # The fallback runs a pure-Ruby scanner on input that is not yet authenticated: skip it for a
-      # large body (the raw-body check above still applies).
-      canonical = (body.bytesize <= CANONICAL_FALLBACK_MAX_BYTES) ? CanonicalJSON.canonicalize(body) : nil
-      return true if canonical && canonical != body && signature_matches?(sig, signer, ts, canonical)
       raise failure(CODE_INVALID_SIGNATURE, "HMAC signature is invalid")
     end
 

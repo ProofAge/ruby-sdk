@@ -164,16 +164,19 @@ class WebhookTest < Minitest::Test
     assert_refused("TIMESTAMP_TOO_OLD") { verify(timestamp: NOW - 301, tolerance: nil) }
   end
 
-  # --- canonical-JSON fallback -----------------------------------------------------------
+  # --- the raw bytes only ----------------------------------------------------------------
 
-  def test_a_body_re_encoded_in_transit_still_verifies_against_the_canonical_form
-    canonical = '{"a":"x/y","b":[1,2],"c":"é"}'
-    signature = ProofAge::Webhook.sign(canonical, secret_key: SK, timestamp: NOW)
-    assert verify(body: canonical, signature: signature)
-    pretty = "{\n  \"a\": \"x\\/y\",\n  \"b\": [1, 2],\n  \"c\": \"\\u00e9\"\n}"
-    assert verify(body: pretty, signature: signature)
-    assert_refused("INVALID_SIGNATURE") { verify(body: pretty.sub("x", "z"), signature: signature) }
-    assert_refused("INVALID_SIGNATURE") { verify(body: "not json", signature: signature) }
+  def test_a_body_re_encoded_in_transit_is_refused
+    signed = '{"status":"pending","url":"x/y"}'
+    signature = ProofAge::Webhook.sign(signed, secret_key: SK, timestamp: NOW)
+    assert verify(body: signed, signature: signature)
+    [
+      "{\n  \"status\": \"pending\",\n  \"url\": \"x/y\"\n}",
+      '{"status":"pending","url":"x\/y"}',
+      '{"status":"approved","status":"pending","url":"x/y"}'
+    ].each do |altered|
+      assert_refused("INVALID_SIGNATURE") { verify(body: altered, signature: signature) }
+    end
   end
 
   # --- keys ------------------------------------------------------------------------------
@@ -381,25 +384,7 @@ class WebhookTest < Minitest::Test
     assert_equal OpenSSL::HMAC.hexdigest("SHA256", SK, "#{NOW}."), ProofAge::Webhook.sign("", secret_key: SK, timestamp: NOW)
   end
 
-  # --- the canonical fallback is skipped for large bodies ----------------------------------------
-
-  def big_pretty_body(items)
-    "[\n" + Array.new(items) { "  1" }.join(",\n") + "\n]"
-  end
-
-  def test_a_body_over_128_kib_is_verified_against_its_raw_bytes_only
-    small = big_pretty_body(100)
-    compact = small.gsub(/\s+/, "")
-    assert verify(body: small, signature: ProofAge::Webhook.sign(compact, secret_key: SK, timestamp: NOW)), "small: the canonical form matches"
-
-    big = big_pretty_body(60_000)
-    assert_operator big.bytesize, :>, ProofAge::Webhook::CANONICAL_FALLBACK_MAX_BYTES
-    canonical_signature = ProofAge::Webhook.sign(big.gsub(/\s+/, ""), secret_key: SK, timestamp: NOW)
-    assert_refused("INVALID_SIGNATURE") { verify(body: big, signature: canonical_signature) }
-    assert verify(body: big, signature: ProofAge::Webhook.sign(big, secret_key: SK, timestamp: NOW)), "the raw bytes still verify"
-  end
-
-  def test_a_forged_1_mib_body_is_refused_quickly_without_running_the_scanner
+  def test_a_forged_1_mib_body_is_refused_quickly
     body = "[" + (["1"] * 500_000).join(", ") + "]"
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     assert_refused("INVALID_SIGNATURE") { verify(body: body, signature: "0" * 64) }

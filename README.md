@@ -1,6 +1,6 @@
 # ProofAge Ruby SDK — identity and age verification for Ruby
 
-Implements ProofAge SDK standard v2 (https://github.com/ProofAge/sdk-standard/tree/v2).
+Implements ProofAge SDK standard v3 (https://github.com/ProofAge/sdk-standard/tree/v3).
 
 **Platform:** https://proofage.net | **Docs:** https://docs.proofage.net | **Gem:** https://rubygems.org/gems/proofage
 
@@ -267,8 +267,7 @@ replay. Inside the timestamp window a captured request still verifies: apply sta
 the signatures you accepted for the length of the window if you want the gap closed completely.
 Dispatch on `event.event` first: `data.updated` is a document correction, not a decision (`event.data_updated?`). A body
 without `event` reads as `status.updated`, so `event.event` is never nil (`event["event"]` shows what was received).
-A body that was re-encoded in transit is also accepted when its canonical JSON form matches the signature; that
-fallback is skipped for bodies over 128 KiB, which are checked against their raw bytes only.
+The signature covers the raw body only: a body that a proxy or framework re-encoded is refused as `INVALID_SIGNATURE`.
 
 ```ruby
 event.delivery_id   # the delivery-id header: the same on every automatic retry; not covered by the signature
@@ -449,7 +448,7 @@ gem build proofage.gemspec
 
 The tests run every request through an independent stand-in API (`test/stand-in/stand-in.mjs`, a second implementation of
 the canonical request in Node) that rebuilds the canonical string from the raw request target, through the default
-adapter and through Faraday, and through the conformance fixtures of ProofAge SDK standard v2 under `test/sdk-standard/` (the golden HMAC vectors
+adapter and through Faraday, and through the conformance fixtures of ProofAge SDK standard v3 under `test/sdk-standard/` (the golden HMAC vectors
 among them), which every ProofAge SDK shares.
 
 ### Release notes for maintainers

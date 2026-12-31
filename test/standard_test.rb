@@ -83,8 +83,8 @@ class StandardTest < Minitest::Test
     end
   end
 
-  def test_the_vendored_standard_is_version_2
-    assert_equal "2", MANIFEST["standard"]
+  def test_the_vendored_standard_is_version_3
+    assert_equal "3", MANIFEST["standard"]
   end
 
   def test_every_fixture_file_is_the_schema_version_this_runner_reads
@@ -192,11 +192,8 @@ class StandardTest < Minitest::Test
     assert verify.call(kase["expected"]), "#{kase["name"]}: raw-body signature refused"
     return unless kase["expected_canonical"]
 
-    assert verify.call(kase["expected_canonical"]), "#{kase["name"]}: canonical signature refused"
-    canonical = ProofAge::CanonicalJSON.canonicalize(kase["payload"])
-    refute_nil canonical
-    refute_equal kase["payload"].b, canonical
-    assert_equal kase["expected_canonical"], ProofAge::Webhook.sign(canonical, secret_key: secret, timestamp: timestamp)
+    error = assert_raises(ProofAge::WebhookVerificationError, kase["name"]) { verify.call(kase["expected_canonical"]) }
+    assert_equal "INVALID_SIGNATURE", error.code
   end
 
   # --- error.* ---------------------------------------------------------------------------

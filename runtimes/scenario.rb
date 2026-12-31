@@ -114,7 +114,7 @@ Harness.check("an old webhook is refused") do
 rescue ProofAge::WebhookVerificationError => e
   e.code == "TIMESTAMP_TOO_OLD"
 end
-Harness.check("a re-encoded webhook verifies by its canonical form") { verify.call(JSON.pretty_generate(JSON.parse(body))) }
+Harness.expect_raises("a re-encoded webhook is refused", ProofAge::WebhookVerificationError) { verify.call(JSON.pretty_generate(JSON.parse(body))) }
 
 env = lambda do |raw, signature|
   {

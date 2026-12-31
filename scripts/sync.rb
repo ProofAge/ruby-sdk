@@ -20,7 +20,7 @@ require "uri"
 
 module ProofAgeSync
   ROOT = File.expand_path("..", __dir__)
-  STANDARD_TAG = "v2"
+  STANDARD_TAG = "v3"
   STANDARD_RAW = "https://raw.githubusercontent.com/ProofAge/sdk-standard"
   STANDARD_GIT = "https://github.com/ProofAge/sdk-standard.git"
   SPEC_URL = "https://docs.proofage.net/openapi.json"
@@ -64,8 +64,8 @@ module ProofAgeSync
   def parse_manifest(bytes)
     manifest = JSON.parse(bytes.dup.force_encoding(Encoding::UTF_8))
     raise ArgumentError, "the manifest is not a JSON object" unless manifest.is_a?(Hash)
-    unless manifest["standard"] == "2"
-      raise ArgumentError, "this SDK vendors standard 2, the manifest says #{manifest["standard"].inspect}"
+    unless manifest["standard"] == "3"
+      raise ArgumentError, "this SDK vendors standard 3, the manifest says #{manifest["standard"].inspect}"
     end
     files = manifest["files"]
     raise ArgumentError, "the manifest has no files" unless files.is_a?(Hash) && !files.empty?
