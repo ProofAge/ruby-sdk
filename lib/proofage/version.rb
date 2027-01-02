@@ -2,5 +2,5 @@
 
 module ProofAge
   # The SDK version. It equals the release tag and the newest CHANGELOG.md heading.
-  VERSION = "0.5.0"
+  VERSION = "0.6.0"
 end

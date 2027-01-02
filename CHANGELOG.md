@@ -4,7 +4,7 @@ All notable changes to the ProofAge Ruby SDK are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/) (the SDK stays on `0.x` until its surface is settled).
 
-## Unreleased
+## [0.6.0] - 2027-01-02
 
 Implements ProofAge SDK standard v3.
 
