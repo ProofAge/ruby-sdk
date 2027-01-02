@@ -267,7 +267,7 @@ replay. Inside the timestamp window a captured request still verifies: apply sta
 the signatures you accepted for the length of the window if you want the gap closed completely.
 Dispatch on `event.event` first: `data.updated` is a document correction, not a decision (`event.data_updated?`). A body
 without `event` reads as `status.updated`, so `event.event` is never nil (`event["event"]` shows what was received).
-The signature covers the raw body only: a body that a proxy or framework re-encoded is refused as `INVALID_SIGNATURE`.
+The signature covers the raw body only: a body that a proxy or framework re-serialised is refused as `INVALID_SIGNATURE`.
 
 ```ruby
 event.delivery_id   # the delivery-id header: the same on every automatic retry; not covered by the signature
